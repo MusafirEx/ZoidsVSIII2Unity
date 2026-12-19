@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>UNITY_EDITOR;UNITY_2022_3_OR_NEWER</DefineConstants>
+    <AssemblyName>MusafirEx.ZoidsVSIII2Unity.Editor</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Editor/**/*.cs" />
+    <Reference Include="$(UnityManaged)/UnityEngine/*.dll;$(UnityManaged)/UnityEditor*.dll;$(UnityManaged)/UnityEditor/*.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -149,3 +149,6 @@ Verification~/obj/
 *.zvssc
 *.zvsmg
 !Verification~/Smoke.csproj
+Verification~/EditorCompile/bin/
+Verification~/EditorCompile/obj/
+!Verification~/EditorCompile/UnityApi.csproj

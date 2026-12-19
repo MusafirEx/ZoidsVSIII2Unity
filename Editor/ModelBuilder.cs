@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor.AssetImporters;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace MusafirEx.ZoidsVSIII2Unity
+{
+    internal sealed class ModelBuilder
+    {
+        [Serializable]
+        private sealed class Report
+        {
+            public string layout;
+            public bool paired;
+            public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
+            public string[] warnings;
+        }
+
+        private readonly ZoidsImporter options;
+        private readonly AssetImportContext ctx;
+        private readonly HsdArchive archive;
+        private readonly Report report = new Report();
+        private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
+        private readonly ClipBuilder clips;
+        private readonly Matrix4x4 conversion;
+
+        internal ModelBuilder(ZoidsImporter options, AssetImportContext ctx, HsdArchive archive)
+        {
+            this.options = options;
+            this.ctx = ctx;
+            this.archive = archive;
+            clips = new ClipBuilder(options);
+            conversion = Matrix4x4.Scale(new Vector3(options.mirrorX ? -1 : 1, 1, 1) * options.scale);
+        }
+
+        internal void Create(string name, bool paired)
+        {
+            report.layout = archive.Layout;
+            report.paired = paired;
+            report.symbols = archive.Symbols;
+            report.relocations = archive.Relocations;
+            var root = new GameObject(name);
+            ctx.AddObjectToAsset("model", root);
+            ctx.SetMainObject(root);
+            for (int i = 0; i < archive.Models.Count; i++)
+            {
+                Model model = archive.Models[i];
+                if (model.Joints.Count == 0) continue;
+                BuildModel(model, i, root.transform);
+                report.models++;
+            }
+            if (report.models == 0)
+                ctx.LogImportError("No skeleton found. Select the base .dat together with its sibling _b.dat.");
+            else if (options.importGeometry && report.meshes == 0)
+                archive.Warn("The archive produced a skeleton without renderable triangles.");
+            if (report.animations > 0) root.AddComponent<Animator>();
+            report.warnings = archive.Warnings.ToArray();
+            if (report.warnings.Length > 0)
+                ctx.LogImportWarning($"{report.warnings.Length} import warnings. {report.warnings[0]} See the import report.");
+            var summary = new TextAsset(JsonUtility.ToJson(report, true)) { name = name + "_ImportReport" };
+            ctx.AddObjectToAsset("report", summary);
+        }
+
+        private static Transform Child(string name, Transform parent)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            return t;
+        }
+
+        private void BuildModel(Model model, int index, Transform root)
+        {
+            string label = $"Model_{index:D2}";
+            Transform holder = Child(label, root);
+            var bones = new Transform[model.Joints.Count];
+            var names = new HashSet<string>();
+            report.joints += bones.Length;
+            for (int j = 0; j < bones.Length; j++)
+            {
+                Joint joint = model.Joints[j];
+                string id = joint.Name.Replace('/', '_').Replace('\\', '_').Trim();
+                if (id.Length == 0) id = $"joint_{j:D4}";
+                while (!names.Add(id)) id += "_" + j;
+                var t = bones[j] = Child(id, joint.Parent < 0 ? holder : bones[joint.Parent]);
+                t.localPosition = clips.Position(joint.Position);
+                t.localRotation = clips.Rotation(joint.Rotation);
+                t.localScale = Vector(joint.Scale);
+            }
+            int partIndex = 0;
+            foreach (var part in model.Parts)
+            {
+                string id = $"{label}_Mesh_{partIndex++:D4}";
+                MeshPart(model, part, holder, bones, id);
+            }
+            foreach (var motion in model.Clips)
+            {
+                string id = label + (motion.Bank ? "_Bank_" : "_Motion_") + motion.Index.ToString("D3");
+                try
+                {
+                    AnimationClip clip = clips.Build(id, root, bones, model, motion);
+                    ctx.AddObjectToAsset(id, clip);
+                    report.animations++;
+                }
+                catch (InvalidDataException ex)
+                {
+                    archive.Warn(id + " skipped. " + ex.Message);
+                    break;
+                }
+            }
+        }
+
+        private static Vector3 Vector(Vec v) => new Vector3(v.X, v.Y, v.Z);
+
+        private Matrix4x4 Bind(Joint joint, Transform bone, Transform holder, bool envelope)
+        {
+            if (!envelope || joint.InverseBind == null)
+                return bone.worldToLocalMatrix * holder.localToWorldMatrix;
+            var bind = Matrix4x4.identity;
+            for (int i = 0; i < 12; i++) bind[i / 4, i % 4] = joint.InverseBind[i];
+            return conversion * bind * conversion.inverse;
+        }
+
+        private static BoneWeight Weight(Influence[] slot, Dictionary<int, int> indices)
+        {
+            var w = new BoneWeight { boneIndex0 = indices[slot[0].Joint], weight0 = slot[0].Weight };
+            if (slot.Length > 1) { w.boneIndex1 = indices[slot[1].Joint]; w.weight1 = slot[1].Weight; }
+            if (slot.Length > 2) { w.boneIndex2 = indices[slot[2].Joint]; w.weight2 = slot[2].Weight; }
+            if (slot.Length > 3) { w.boneIndex3 = indices[slot[3].Joint]; w.weight3 = slot[3].Weight; }
+            return w;
+        }
+
+        private void MeshPart(Model model, Part part, Transform holder, Transform[] bones, string id)
+        {
+            bool skin = part.Envelope || part.Palette.Count > 1;
+            int n = part.Vertices.Count;
+            var positions = new Vector3[n];
+            var normals = part.HasNormals ? new Vector3[n] : null;
+            var uv = part.HasUv ? new Vector2[n] : null;
+            var weights = skin ? new BoneWeight[n] : null;
+            var indices = new Dictionary<int, int>();
+            var references = new List<Transform>();
+            var binds = new List<Matrix4x4>();
+            var toBindSpace = new Matrix4x4[part.Palette.Count];
+            var toNormalSpace = new Matrix4x4[part.Palette.Count];
+            var boneWeights = new BoneWeight[part.Palette.Count];
+            if (skin)
+            {
+                for (int slot = 0; slot < part.Palette.Count; slot++)
+                {
+                    var influences = part.Palette[slot];
+                    foreach (var influence in influences)
+                    {
+                        int j = influence.Joint;
+                        if (indices.ContainsKey(j)) continue;
+                        indices.Add(j, references.Count);
+                        references.Add(bones[j]);
+                        binds.Add(Bind(model.Joints[j], bones[j], holder, part.Envelope));
+                    }
+                    // GX stores single-influence coordinates relative to that joint. Blended
+                    // envelope vertices already share the model's bind coordinate system.
+                    Matrix4x4 bind = binds[indices[influences[0].Joint]];
+                    toBindSpace[slot] = influences.Length == 1 ? bind.inverse : Matrix4x4.identity;
+                    toNormalSpace[slot] = influences.Length == 1 ? bind.transpose : Matrix4x4.identity;
+                    boneWeights[slot] = Weight(influences, indices);
+                }
+            }
+            for (int i = 0; i < n; i++)
+            {
+                var v = part.Vertices[i];
+                Vector3 pos = clips.Position(v.Position);
+                Vector3 normal = Vector(v.Normal);
+                if (options.mirrorX) normal.x = -normal.x;
+                if (skin)
+                {
+                    pos = toBindSpace[v.Slot].MultiplyPoint3x4(pos);
+                    normal = toNormalSpace[v.Slot].MultiplyVector(normal);
+                    weights[i] = boneWeights[v.Slot];
+                }
+                positions[i] = pos;
+                if (normals != null) normals[i] = normal.normalized;
+                if (uv != null) uv[i] = new Vector2(v.U, options.flipV ? 1 - v.V : v.V);
+            }
+            int[] faces = part.Triangles.ToArray();
+            if (options.mirrorX ^ options.reverseWinding)
+                for (int i = 0; i < faces.Length; i += 3)
+                {
+                    int tmp = faces[i + 1];
+                    faces[i + 1] = faces[i + 2];
+                    faces[i + 2] = tmp;
+                }
+            var mesh = new Mesh { name = id, indexFormat = n > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            mesh.vertices = positions;
+            mesh.triangles = faces;
+            if (uv != null) mesh.uv = uv;
+            if (normals != null) mesh.normals = normals;
+            else mesh.RecalculateNormals();
+            if (uv != null) mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            var go = Child(id, skin ? holder : bones[part.Owner]).gameObject;
+            Renderer renderer;
+            if (skin)
+            {
+                mesh.bindposes = binds.ToArray();
+                mesh.boneWeights = weights;
+                var sr = go.AddComponent<SkinnedMeshRenderer>();
+                sr.bones = references.ToArray();
+                sr.rootBone = holder;
+                sr.sharedMesh = mesh;
+                sr.localBounds = mesh.bounds;
+                sr.updateWhenOffscreen = true;
+                renderer = sr;
+            }
+            else
+            {
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                renderer = go.AddComponent<MeshRenderer>();
+            }
+            renderer.enabled = (model.Joints[part.Owner].Flags & 0x10) == 0;
+            renderer.sharedMaterial = GetMaterial(part.Material);
+            ctx.AddObjectToAsset(id, mesh);
+            report.meshes++;
+            report.triangles += faces.Length / 3;
+        }
+
+        private Material GetMaterial(int address)
+        {
+            if (materials.TryGetValue(address, out Material cached)) return cached;
+            var src = archive.Materials[address];
+            string id = address < 0 ? "Default" : $"Material_{address:X}";
+            Shader shader = options.shaderOverride;
+            if (!shader && GraphicsSettings.currentRenderPipeline)
+                shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("HDRP/Lit");
+            if (!shader) shader = Shader.Find("Standard") ?? Shader.Find("Unlit/Texture");
+            if (!shader) throw new InvalidDataException("No supported shader found. Set Shader Override.");
+            var material = new Material(shader) { name = id };
+            var tint = new Color(src.R / 255f, src.G / 255f, src.B / 255f, Mathf.Clamp01(src.Alpha));
+            foreach (string property in new[] { "_BaseColor", "_Color" })
+                if (material.HasProperty(property)) material.SetColor(property, tint);
+            if (src.Pixels != null)
+            {
+                var image = new Texture2D(src.Width, src.Height, TextureFormat.RGBA32, true) { name = id + "_Texture" };
+                image.LoadRawTextureData(src.Pixels);
+                image.Apply(true, false);
+                foreach (string property in new[] { "_BaseMap", "_BaseColorMap", "_MainTex" })
+                    if (material.HasProperty(property)) material.SetTexture(property, image);
+                ctx.AddObjectToAsset(image.name, image);
+                report.textures++;
+            }
+            ctx.AddObjectToAsset(id, material);
+            materials.Add(address, material);
+            return material;
+        }
+    }
+}

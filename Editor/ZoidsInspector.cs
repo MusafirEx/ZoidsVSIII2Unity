@@ -1,0 +1,103 @@
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.AssetImporters;
+using UnityEngine;
+
+namespace MusafirEx.ZoidsVSIII2Unity
+{
+    [CustomEditor(typeof(ZoidsImporter))]
+    internal sealed class ZoidsInspector : ScriptedImporterEditor
+    {
+        private TextAsset current;
+        private VoiceScripts voice;
+        private Mission mission;
+        private int script;
+        private bool details;
+
+        private void Field(string name) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name));
+
+        public override void OnInspectorGUI()
+        {
+            var importer = (ZoidsImporter)target;
+            string path = importer.assetPath, ext = Path.GetExtension(path).ToLowerInvariant();
+            serializedObject.Update();
+            if (ext == ".zvsdat")
+            {
+                Field("scale");
+                Field("mirrorX");
+                Field("importGeometry");
+                if (serializedObject.FindProperty("importGeometry").boolValue)
+                {
+                    Field("flipV");
+                    Field("reverseWinding");
+                    Field("importTextures");
+                    Field("shaderOverride");
+                }
+                Field("importAnimations");
+                if (serializedObject.FindProperty("importAnimations").boolValue)
+                {
+                    Field("framesPerSecond");
+                    Field("pairAnimationBank");
+                }
+            }
+            else Field("sourceOrder");
+            serializedObject.ApplyModifiedProperties();
+            ApplyRevertGUI();
+            if (!target) return;
+            var data = AssetDatabase.LoadAllAssetsAtPath(path).OfType<TextAsset>().FirstOrDefault();
+            if (!data) return;
+            if (current != data)
+            {
+                current = data;
+                voice = ext == ".zvssc" ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
+                mission = ext == ".zvsmg" ? JsonUtility.FromJson<Mission>(data.text) : null;
+            }
+            EditorGUILayout.Space();
+            if (voice != null) Voice();
+            else if (mission != null) MissionView();
+            else
+            {
+                if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
+                EditorGUILayout.HelpBox(data.text, MessageType.None);
+            }
+            if (GUILayout.Button(ext == ".zvsdat" ? "Copy Import Report" : "Copy JSON"))
+                EditorGUIUtility.systemCopyBuffer = data.text;
+        }
+
+        private void Voice()
+        {
+            EditorGUILayout.LabelField(voice.layout + "  •  " + voice.scriptOffsets.Length + " script slots", EditorStyles.boldLabel);
+            script = EditorGUILayout.IntSlider("Script ID", script, 0, voice.scriptOffsets.Length - 1);
+            int offset = voice.scriptOffsets[script];
+            if (offset == 0) { EditorGUILayout.LabelField("Empty script slot"); return; }
+            int start = (offset - 4 - 4 * voice.scriptOffsets.Length) / 8;
+            for (int i = start; i < voice.rules.Length && i < start + 20; i++)
+            {
+                var rule = voice.rules[i];
+                if (rule.kind == 0) break;
+                string choice = (rule.flags & 1) == 0 ? rule.choices[0].ToString()
+                    : "random [" + string.Join(", ", rule.choices) + "]";
+                EditorGUILayout.LabelField($"0x{rule.offset:X}   {rule.condition} ({rule.kind}) = {rule.value}   →   {choice}",
+                    EditorStyles.wordWrappedLabel);
+            }
+        }
+
+        private void MissionView()
+        {
+            EditorGUILayout.LabelField($"{mission.layout}  •  Stage {mission.stage}", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"End kind {mission.endKind}   Condition {mission.endCondition}   Target {mission.target}");
+            EditorGUILayout.LabelField($"Health {mission.health}   Kills {mission.kills}   Time {mission.time}");
+            details = EditorGUILayout.Foldout(details, "Unit positions and waves", true);
+            if (!details) return;
+            foreach (var unit in mission.units)
+                if (unit.kind != 0)
+                    EditorGUILayout.LabelField($"#{unit.slot}   Kind {unit.kind}   Model {unit.species}   X {unit.x}   Z {unit.z}   Enabled {unit.enabled}",
+                        EditorStyles.wordWrappedLabel);
+            foreach (var wave in mission.waves)
+                if (wave.active)
+                    EditorGUILayout.LabelField($"Wave {wave.slot}   Model {wave.species} × {wave.count}   Frames {wave.frames}",
+                        EditorStyles.wordWrappedLabel);
+        }
+    }
+}

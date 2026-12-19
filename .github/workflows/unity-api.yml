@@ -1,0 +1,36 @@
+name: Compile against Unity 2022.3.22f1
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - '.github/workflows/unity-api.yml'
+      - 'Verification~/EditorCompile/**'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Read managed references from the official Linux editor archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unity-api"
+          curl --fail --location --silent --show-error --retry 2 \
+            'https://download.unity3d.com/download_unity/887be4894c44/LinuxEditorInstaller/Unity-2022.3.22f1.tar.xz' \
+            --output "$RUNNER_TEMP/unity.tar.xz"
+          tar -xJf "$RUNNER_TEMP/unity.tar.xz" -C "$RUNNER_TEMP/unity-api" --wildcards '*/Data/Managed/*Unity*.dll'
+          core=$(find "$RUNNER_TEMP/unity-api" -path '*/Managed/UnityEngine/UnityEngine.CoreModule.dll' -print -quit)
+          test -n "$core"
+          echo "UnityManaged=$(dirname "$(dirname "$core")")" >> "$GITHUB_ENV"
+      - name: Build the Editor assembly without starting Unity
+        run: dotnet build Verification~/EditorCompile/UnityApi.csproj -c Release
