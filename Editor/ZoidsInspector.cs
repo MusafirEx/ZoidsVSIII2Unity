@@ -50,6 +50,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (current != data)
             {
                 current = data;
+                script = 0;
                 voice = ext == ".zvssc" ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
                 mission = ext == ".zvsmg" ? JsonUtility.FromJson<Mission>(data.text) : null;
             }
@@ -67,15 +68,39 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         private void Voice()
         {
-            EditorGUILayout.LabelField(voice.layout + "  •  " + voice.scriptOffsets.Length + " script slots", EditorStyles.boldLabel);
-            script = EditorGUILayout.IntSlider("Script ID", script, 0, voice.scriptOffsets.Length - 1);
+            int count = voice.scriptOffsets?.Length ?? 0;
+            EditorGUILayout.LabelField(voice.layout + "  •  " + count + " script slots", EditorStyles.boldLabel);
+            if (count == 0)
+            {
+                EditorGUILayout.HelpBox("No script slots in this asset.", MessageType.Info);
+                return;
+            }
+
+            int last = count - 1;
+            script = Mathf.Clamp(script, 0, last);
+            if (last > 0)
+                script = Mathf.Clamp(EditorGUILayout.IntSlider("Script ID", script, 0, last), 0, last);
+            else
+                EditorGUILayout.LabelField("Script ID", "0");
+
             int offset = voice.scriptOffsets[script];
             if (offset == 0) { EditorGUILayout.LabelField("Empty script slot"); return; }
-            int start = (offset - 4 - 4 * voice.scriptOffsets.Length) / 8;
+            long relative = offset - 4L - 4L * count;
+            if (relative < 0 || relative % 8 != 0 || voice.rules == null || relative / 8 >= voice.rules.Length)
+            {
+                EditorGUILayout.HelpBox($"Invalid rule offset for script {script}: {offset}", MessageType.Warning);
+                return;
+            }
+            int start = (int)(relative / 8);
             for (int i = start; i < voice.rules.Length && i < start + 20; i++)
             {
                 var rule = voice.rules[i];
                 if (rule.kind == 0) break;
+                if (rule.choices == null || rule.choices.Length == 0)
+                {
+                    EditorGUILayout.HelpBox($"No choices for rule at 0x{rule.offset:X}", MessageType.Warning);
+                    continue;
+                }
                 string choice = (rule.flags & 1) == 0 ? rule.choices[0].ToString()
                     : "random [" + string.Join(", ", rule.choices) + "]";
                 EditorGUILayout.LabelField($"0x{rule.offset:X}   {rule.condition} ({rule.kind}) = {rule.value}   →   {choice}",
