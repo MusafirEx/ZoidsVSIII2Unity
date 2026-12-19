@@ -1,1 +1,77 @@
 # ZoidsVSIII2Unity
+
+[![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
+[![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
+
+**0.1.0-preview.1** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+
+## Install
+
+In **Window > Package Manager**, choose **+ > Add package from git URL** and paste
+
+```text
+https://github.com/MusafirEx/ZoidsVSIII2Unity.git#main
+```
+
+The package manifest is at the repository root. The importer is written in C# and runs inside the Editor. No external converter or running copy of ZoidsPC is required.
+
+## Try it without game data
+
+1. Open the **Samples** section of ZoidsVSIII2Unity in Package Manager and import **Reader Check**.
+2. Select **Triangle.zvsdat**. The expected report has two joints, two meshes, three triangles, one texture and two clips. The example pairs a GameCube model with a ZoidsPC animation bank to exercise both readers.
+3. Click **Preview Model and Animations**. Choose a motion and scrub to 0.05 seconds. At the default settings the child moves from X = −2 to X = −5 at that point, then reaches X = −8 at 0.1 seconds.
+4. Select **Pilot.zvssc** and inspect script 0. Select **Mission.zvsmg** to see stage 42, two unit positions and a wave of two units.
+
+## Import your files
+
+Use **Tools > ZoidsVSIII2Unity > Import File...** or select a source file in the Project window and use **Assets > ZoidsVSIII2Unity > Import Selected**. Work from files you have already extracted locally. Keep private game data out of source control.
+
+| Select | Keep nearby | Result |
+| --- | --- | --- |
+| `zoid/<name>.dat` | `zoid/<name>_b.dat` if present | Model hierarchy, rigid and weighted meshes, materials, textures and joint clips |
+| `zoid/low/<name>.dat` or `zoid/HG/<name>.dat` | The bank may also be in the parent folder | The selected model with the corresponding joint animations |
+| `chara/v_sc/man_NN.sc` | — | Read-only pilot voice rules with conditions, choice IDs and shared script offsets |
+| `menu/map_info_dat/*.mg` | — | Mission stage, objectives, slots, equipment, coordinates and waves |
+
+The menu creates new copies in `Assets/ZoidsVSIII/`. A repeat import chooses an unused filename. The source files stay unchanged. Only the private extensions `.zvsdat`, `.zvssc` and `.zvsmg` are registered with Unity, so other games' generic `.dat` files keep their current importer. When dropping files manually, copy `name.dat` as `name.zvsdat` and `name_b.dat` as **`name.zvsbank`** alongside it. Reimport the model after replacing the bank.
+
+## Work with the result
+
+- Drag the imported model into a scene. The root has an Animator when clips are available. Assign a controller for runtime playback. Each model has a separate `Model_XX` branch. Public socket names such as `mtp_0_joint` are preserved.
+- Select the main model for **Scale**, **Mirror X**, **Flip V**, **Reverse Winding**, texture options, shader override and frame rate. Click **Apply** after changing settings. Scale affects meshes, bind matrices and animated translations together.
+- In **Preview Model and Animations**, drag to orbit, scroll to zoom and use **Frame** to recenter. Switch to **Rest pose** to inspect the skeleton's original placement. The preview uses a separate preview scene.
+- Expand a model for its mesh, texture, material, report and clip sub-assets. **Tools > ZoidsVSIII2Unity > Export Selected Clips** creates editable `.anim` copies in a new folder beside the model. Clips bind to the imported root. Renaming bones or introducing a new root changes the binding paths.
+- Select an imported script or mission to inspect its records or use **Copy JSON**. Both are stored as TextAssets. If a mission has ambiguous byte order, set **Source Order** to **GameCube** or **ZoidsPC** and apply. Script reading covers pilot voice rules. It does not execute a script, extract audio or reconstruct gameplay source.
+- **Copy Import Report** gives the detected layout, counts, pairing status and warnings. For a mismatch, record the filename, source layout, Unity version, render pipeline, clip ID, frame, joint and expected behavior.
+
+## Format coverage
+
+| Area | Supported | Preview limits |
+| --- | --- | --- |
+| Archives | Big-endian GameCube HSD and little-endian ZoidsPC Z64H v1. Relocated zero can point to a valid object. Roots include `scene_data`, `*_model_set` and `*_joint`. | No disc, compressed container, external-reference or master-table reader. |
+| Geometry | Direct and indexed GX attributes, triangle lists, strips, fans and quads. Per-corner positions, normals and UV0. Shared joints and envelope palettes. | Up to four influences per vertex. No morph shapes, instanced children or render-time model-node corrections. |
+| Texture | First texture per material. I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8, C14X2 and CMPR. | Approximate Unity shading. No TEV reconstruction, layered materials or animated textures. |
+| Motion | Embedded and paired transform tracks. Sampled position, scale and quaternion rotation with rest values for missing axes. Bank clips start below the root. | Frame rate defaults to 60 and is adjustable. No runtime IK, constraints, material animation, visibility or sound events. Non-uniform parent scale and quaternion-flag joints can differ. |
+| Records | Voice script offsets, signed choices and conditions. Mission units, waves and selected objective fields. | Unknown fields are left uninterpreted. No general game decompiler. |
+
+The reader rejects malformed table ranges and cycles. Individual unsupported polygons and motion packets produce warnings where recovery is possible. The per-file input limit is 128 MiB. Very large scenes can reach the vertex, texture or animation sampling budgets. Disabling textures, geometry or animation can help isolate a problem.
+
+## Verification
+
+Run the standalone format checks with .NET 8 from the repository root.
+
+```sh
+dotnet run --project Verification~/Smoke.csproj --configuration Release
+```
+
+Fixtures contain generated geometry and record values. `Verification~/fixture.py` describes the source HSD. Its Z64H counterpart was produced with the reference converter. `Verification~/samples.py` rebuilds the Package Manager sample. The texture checks compare non-aligned images against reference decoder results for all eleven formats.
+
+The separate API workflow compiles the package and the EditMode test assembly with Unity 2022.3.22f1 managed references. To exercise Unity itself, install Unity Test Framework and add `"com.musafirex.zoidsvsiii2unity"` to the top-level `testables` array in your project's `Packages/manifest.json`. Run **Window > General > Test Runner > EditMode > ImporterTests**. Tests create and remove a unique temporary folder under Assets.
+
+## References and credits
+
+- Based on the Zoids VS. II decompilation by Jumar Macato [https://github.com/jmacato/ZoidsVSTwo](https://github.com/jmacato/ZoidsVSTwo).
+- [TutelarS20/ZoidsPC at 8aa3c2cd](https://github.com/TutelarS20/ZoidsPC/tree/8aa3c2cddc622828884590ae578eade27bbe82c5) provided the format research. See [HSD layout](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/hsd_schema.inc), [archive conversion](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/hsd_convert.c), [record layouts](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/raw_convert.c), [GX decoding](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/src/gx_texdecode.c), [joint animation](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/src/zoid/zoid_anim.cpp) and [upstream notice](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/NOTICE).
+- [EMD2Unity](https://github.com/MusafirEx/EMD2Unity) and [Bress2Unity](https://github.com/MusafirEx/Bress2Unity) informed the UPM layout, importer settings, model sub-assets and preview workflow.
+
+This is an unofficial file importer. All sample data is synthetic. No retail models, animations, textures, scripts or executables are distributed here.

@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../Editor/Formats/*.cs" />
     <Compile Include="../Tests/Editor/Synthetic.cs" />
+    <None Include="../Samples~/ReaderCheck/*" Link="ReaderCheck/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

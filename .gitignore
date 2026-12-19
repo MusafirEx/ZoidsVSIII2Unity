@@ -148,6 +148,10 @@ Verification~/obj/
 *.zvsbank
 *.zvssc
 *.zvsmg
+!Samples~/ReaderCheck/Triangle.zvsdat
+!Samples~/ReaderCheck/Triangle.zvsbank
+!Samples~/ReaderCheck/Pilot.zvssc
+!Samples~/ReaderCheck/Mission.zvsmg
 !Verification~/Smoke.csproj
 Verification~/EditorCompile/bin/
 Verification~/EditorCompile/obj/

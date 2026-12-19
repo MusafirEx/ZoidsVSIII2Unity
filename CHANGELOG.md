@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0-preview.1 — 2026-12-19
+
+- Added an Editor-only UPM package for Unity 2022.3 with project-local import copies.
+- Added HSD and Z64H model, mesh, envelope, material, texture and transform motion readers.
+- Added automatic animation bank pairing, model preview, editable clip export and per-import reports.
+- Added pilot voice script and mission inspectors with JSON output.
+- Added the synthetic Reader Check sample, standalone reader checks, Unity API compilation and EditMode tests.

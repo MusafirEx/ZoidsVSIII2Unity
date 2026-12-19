@@ -6,6 +6,13 @@
   "unity": "2022.3",
   "author": { "name": "MusafirEx" },
   "keywords": ["importer", "hsd", "gamecube", "animation", "zoids"],
+  "samples": [
+    {
+      "displayName": "Reader Check",
+      "description": "Synthetic rig, animation bank, pilot script and mission for testing the importer without game files.",
+      "path": "Samples~/ReaderCheck"
+    }
+  ],
   "documentationUrl": "https://github.com/MusafirEx/ZoidsVSIII2Unity#readme",
   "changelogUrl": "https://github.com/MusafirEx/ZoidsVSIII2Unity/blob/main/CHANGELOG.md"
 }
