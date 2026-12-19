@@ -5,7 +5,9 @@
 
 **0.1.0-preview.1** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
-## Install
+## Install via Unity Package Manager (UPM)
+
+**Main branch UPM URL:** [ZoidsVSIII2Unity.git#main](https://github.com/MusafirEx/ZoidsVSIII2Unity.git#main)
 
 In **Window > Package Manager**, choose **+ > Add package from git URL** and paste
 
