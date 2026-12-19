@@ -136,11 +136,47 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         internal static string SelectedPath => AssetDatabase.GetAssetPath(Selection.activeObject);
 
+        [MenuItem(Menu + "Audit Selected Model", true)]
+        [MenuItem("Assets/ZoidsVSIII2Unity/Audit Selected Model", true)]
         [MenuItem(Menu + "Export Selected Clips", true)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", true)]
         internal static bool IsModel() =>
             ZoidsImporter.IsModelPath(SelectedPath) && AssetImporter.GetAtPath(SelectedPath) is ZoidsImporter &&
             AssetDatabase.LoadMainAssetAtPath(SelectedPath) is GameObject;
+
+        [MenuItem(Menu + "Audit Selected Model", false, 25)]
+        [MenuItem("Assets/ZoidsVSIII2Unity/Audit Selected Model", false, 45)]
+        private static void AuditSelected() => Audit(SelectedPath);
+
+        internal static void Audit(string path)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!root) return;
+            var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            var clips = assets.OfType<AnimationClip>().OrderBy(c => c.name).ToArray();
+            var report = assets.OfType<TextAsset>().FirstOrDefault();
+            var summary = new System.Text.StringBuilder();
+            summary.AppendLine("ZoidsVSIII2Unity model audit: " + path);
+            summary.AppendLine($"Meshes: {assets.OfType<Mesh>().Count()}, materials: {assets.OfType<Material>().Count()}, textures: {assets.OfType<Texture2D>().Count()}");
+            summary.AppendLine($"Clips: {clips.Length}; bank: {clips.Count(c => c.name.Contains("_Bank_"))}; embedded: {clips.Count(c => c.name.Contains("_Motion_"))}");
+            int missing = 0, empty = 0;
+            foreach (var clip in clips)
+            {
+                var bindings = AnimationUtility.GetCurveBindings(clip);
+                var missingPaths = bindings.Where(b => b.type == typeof(Transform) &&
+                    !string.IsNullOrEmpty(b.path) && !root.transform.Find(b.path)).ToArray();
+                int missingInClip = missingPaths.Length;
+                missing += missingInClip;
+                if (bindings.Length == 0 || clip.length <= 0) empty++;
+                summary.AppendLine($"{clip.name}: {clip.length:F3}s, {clip.frameRate:F0} fps, {bindings.Length} curves, {missingInClip} missing bindings");
+                foreach (string missingPath in missingPaths.Select(b => b.path).Distinct().Take(5))
+                    summary.AppendLine("  Missing: " + missingPath);
+            }
+            summary.AppendLine($"Missing transform bindings: {missing}; empty or zero-length clips: {empty}");
+            if (report) summary.AppendLine(report.text);
+            if (missing > 0 || empty > 0) Debug.LogWarning(summary.ToString(), root);
+            else Debug.Log(summary.ToString(), root);
+        }
 
         [MenuItem(Menu + "Export Selected Clips", false, 30)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", false, 50)]

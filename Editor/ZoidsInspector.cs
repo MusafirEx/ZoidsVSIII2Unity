@@ -61,6 +61,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             else
             {
                 if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
+                if (isModel && GUILayout.Button("Audit Model and Animation Bindings")) ImportMenu.Audit(path);
                 EditorGUILayout.HelpBox(data.text, MessageType.None);
             }
             if (GUILayout.Button(isModel ? "Copy Import Report" : "Copy JSON"))

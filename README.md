@@ -3,7 +3,7 @@
 [![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
 [![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
 
-**0.1.0-preview.4** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+**0.1.0-preview.5** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
 ## Install via Unity Package Manager (UPM)
 
@@ -48,7 +48,7 @@ For models outside the project, **Import File...** copies `name.dat` and its ban
 - In **Preview Model and Animations**, drag to orbit, scroll to zoom and use **Frame** to recenter. Switch to **Rest pose** to inspect the skeleton's original placement. The preview uses a separate preview scene.
 - Expand a model for its mesh, texture, material, report and clip sub-assets. **Tools > ZoidsVSIII2Unity > Export Selected Clips** creates editable `.anim` copies in a new folder beside the model. Clips bind to the imported root. Renaming bones or introducing a new root changes the binding paths.
 - Select an imported script or mission to inspect its records or use **Copy JSON**. Both are stored as TextAssets. If a mission has ambiguous byte order, set **Source Order** to **GameCube** or **ZoidsPC** and apply. Script reading covers pilot voice rules. It does not execute a script, extract audio or reconstruct gameplay source.
-- **Copy Import Report** gives the detected layout, counts, pairing status and warnings. For a mismatch, record the filename, source layout, Unity version, render pipeline, clip ID, frame, joint and expected behavior.
+- **Audit Model and Animation Bindings** in the Inspector (or **Tools > ZoidsVSIII2Unity > Audit Selected Model**) logs the imported mesh, material, texture and clip counts, clip durations, curve counts and missing transform binding paths in the Unity Console. **Copy Import Report** gives the detected layout, counts, bank path, separate embedded/bank clip counts, pairing status and warnings. For a mismatch, record the filename, source layout, Unity version, render pipeline, clip ID, frame, joint and expected behavior.
 
 ## Format coverage
 

@@ -13,7 +13,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private sealed class Report
         {
             public string layout;
-            public bool paired;
+            public bool paired, bankAvailable;
+            public string bankPath;
+            public int embeddedAnimations, bankAnimations;
             public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
             public string[] warnings;
         }
@@ -36,10 +38,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
             conversion = Matrix4x4.Scale(new Vector3(options.mirrorX ? -1 : 1, 1, 1) * options.scale);
         }
 
-        internal void Create(string name, bool paired)
+        internal void Create(string name, bool paired, string bankPath, bool bankAvailable)
         {
             report.layout = archive.Layout;
             report.paired = paired;
+            report.bankPath = bankPath;
+            report.bankAvailable = bankAvailable;
             report.symbols = archive.Symbols;
             report.relocations = archive.Relocations;
             var root = new GameObject(name);
@@ -103,11 +107,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     AnimationClip clip = clips.Build(id, root, bones, model, motion);
                     ctx.AddObjectToAsset(id, clip);
                     report.animations++;
+                    if (motion.Bank) report.bankAnimations++;
+                    else report.embeddedAnimations++;
                 }
                 catch (InvalidDataException ex)
                 {
                     archive.Warn(id + " skipped. " + ex.Message);
-                    break;
                 }
             }
         }

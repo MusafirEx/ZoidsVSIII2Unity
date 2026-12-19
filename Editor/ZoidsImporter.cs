@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(2, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(3, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -79,7 +79,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         catch (InvalidDataException ex) { archive.Warn("Bank skipped. " + ex.Message); }
                     }
                 }
-                new ModelBuilder(this, ctx, archive).Create(name, paired);
+                new ModelBuilder(this, ctx, archive).Create(name, paired, bank, File.Exists(bank));
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {

@@ -10,8 +10,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
     internal sealed class ClipBuilder
     {
         private readonly ZoidsImporter settings;
-        private long samplesLeft = 8000000;
-        internal ClipBuilder(ZoidsImporter settings) { this.settings = settings; }
+        private long samplesLeft;
+        internal ClipBuilder(ZoidsImporter settings, long sampleBudget = 8000000)
+        {
+            this.settings = settings;
+            samplesLeft = sampleBudget;
+        }
 
         internal Vector3 Position(Vec v) => new Vector3(settings.mirrorX ? -v.X : v.X, v.Y, v.Z) * settings.scale;
 
@@ -36,9 +40,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal AnimationClip Build(string id, Transform root, Transform[] bones, Model model, Motion motion)
         {
             int last = Mathf.CeilToInt(motion.End);
+            long cost = 0;
             foreach (var tracks in motion.Tracks.Values)
-                samplesLeft -= (long)(last + 1) * ((Any(tracks, 1) ? 4 : 0) + (Any(tracks, 5) ? 3 : 0) + (Any(tracks, 8) ? 3 : 0));
-            if (samplesLeft < 0) throw new InvalidDataException("Animation sampling budget reached.");
+                cost += (long)(last + 1) * ((Any(tracks, 1) ? 4 : 0) + (Any(tracks, 5) ? 3 : 0) + (Any(tracks, 8) ? 3 : 0));
+            if (cost > samplesLeft) throw new InvalidDataException("Animation sampling budget reached.");
             var bindings = new List<EditorCurveBinding>();
             var curves = new List<AnimationCurve>();
             foreach (var entry in motion.Tracks)
@@ -95,6 +100,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var options = AnimationUtility.GetAnimationClipSettings(clip);
             options.loopTime = motion.Loop;
             AnimationUtility.SetAnimationClipSettings(clip, options);
+            samplesLeft -= cost;
             return clip;
         }
     }

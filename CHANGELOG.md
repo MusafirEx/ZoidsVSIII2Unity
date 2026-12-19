@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.5 — 2026-12-20
+
+- Add the selected model audit for texture, material and animation clip counts, duration, curve count and missing transform bindings.
+- Include the resolved bank path and separate embedded and bank clip counts in import reports.
+- Allow later small animation clips to import when an oversized clip exceeds the remaining sampling budget.
+
 ## 0.1.0-preview.4 — 2026-12-20
 
 - Reuse decoded images and Unity texture sub-assets across materials sharing an image and palette.

@@ -114,6 +114,33 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void OversizedClipDoesNotExhaustBudgetForLaterSmallClip()
+        {
+            string path = Import("budget.zvsdat", Convert.FromBase64String(Synthetic.GameCube));
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(path).transform;
+            var builder = new ClipBuilder(importer, 6);
+            var model = new Model();
+            model.Joints.Add(new Joint());
+            var tracks = new Track[11];
+            tracks[5] = new Track();
+            tracks[5].Keys.Add(new MotionKey { Frame = 0, Mode = 2, Value = 0 });
+            tracks[5].Keys.Add(new MotionKey { Frame = 1, Mode = 2, Value = 1 });
+            var large = new Motion { End = 10 };
+            large.Tracks.Add(0, tracks);
+            var small = new Motion { End = 1 };
+            small.Tracks.Add(0, tracks);
+            Assert.Throws<InvalidDataException>(() => builder.Build("large", root, new[] { root }, model, large));
+            var clip = builder.Build("small", root, new[] { root }, model, small);
+            try
+            {
+                Assert.That(AnimationUtility.GetCurveBindings(clip).Length, Is.EqualTo(3));
+                Assert.That(clip.length, Is.EqualTo(1f / importer.framesPerSecond).Within(.00001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clip); }
+        }
+
+        [Test]
         public void ImportsRecordAssets()
         {
             var voice = new byte[] { 0,0,0,1, 0,0,0,8, 1,2,0,29, 1,2,3,255 };
