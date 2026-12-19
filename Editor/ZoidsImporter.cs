@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(1, new[] { "zvsdat", "zvssc", "zvsmg" })]
+    [ScriptedImporter(1, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -29,18 +29,35 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 byte[] bytes = BinaryData.Load(ctx.assetPath);
                 switch (Path.GetExtension(ctx.assetPath).ToLowerInvariant())
                 {
+                    case ".sc":
                     case ".zvssc":
                         AddText(ctx, name, VoiceScripts.Read(bytes, sourceOrder));
                         return;
+                    case ".mg":
                     case ".zvsmg":
                         AddText(ctx, name, Mission.Read(bytes, sourceOrder));
                         return;
                 }
                 BinaryData.Require(scale > 0 && scale <= 100000 && framesPerSecond >= 1 && framesPerSecond <= 120,
                     "Scale or animation frame rate is out of range.");
+                if (Path.GetExtension(ctx.assetPath).Equals(".dat", StringComparison.OrdinalIgnoreCase) &&
+                    name.EndsWith("_b", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Select the base model DAT, not its animation bank.");
                 var archive = new HsdArchive(bytes);
                 archive.Decode(importGeometry, importAnimations, importTextures);
                 string bank = Path.ChangeExtension(ctx.assetPath, "zvsbank");
+                if (Path.GetExtension(ctx.assetPath).Equals(".dat", StringComparison.OrdinalIgnoreCase))
+                {
+                    string directory = Path.GetDirectoryName(ctx.assetPath).Replace('\\', '/');
+                    bank = directory + "/" + name + "_b.dat";
+                    string variant = Path.GetFileName(directory);
+                    if (!File.Exists(bank) && (variant.Equals("low", StringComparison.OrdinalIgnoreCase) ||
+                        variant.Equals("HG", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        ctx.DependsOnSourceAsset(bank);
+                        bank = Path.GetDirectoryName(directory).Replace('\\', '/') + "/" + name + "_b.dat";
+                    }
+                }
                 bool paired = false;
                 if (importAnimations && pairAnimationBank)
                 {
