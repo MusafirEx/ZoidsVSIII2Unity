@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using MusafirEx.ZoidsVSIII2Unity;
+using MusafirEx.ZoidsVSIII2Unity.Tests;
 
 internal static partial class Program
 {
@@ -53,6 +54,9 @@ internal static partial class Program
     {
         Records(false);
         Records(true);
+        Archive(Synthetic.GameCube, Synthetic.ZoidsPC, false);
+        Archive(Synthetic.ZoidsPC, Synthetic.GameCube, true);
+        Packets();
         Reject(() => Mission.Read(new byte[0x321c], SourceOrder.Auto), "ambiguous order");
         Reject(() => Mission.Read(new byte[4], SourceOrder.GameCube), "truncated mission");
         Reject(() => VoiceScripts.Read(new byte[3], SourceOrder.Auto), "truncated script");
