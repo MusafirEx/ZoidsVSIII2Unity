@@ -136,3 +136,16 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+
+# Local tests and game data
+Verification~/bin/
+Verification~/obj/
+*.dat
+*.sc
+*.mg
+*.zvsdat
+*.zvsbank
+*.zvssc
+*.zvsmg
+!Verification~/Smoke.csproj

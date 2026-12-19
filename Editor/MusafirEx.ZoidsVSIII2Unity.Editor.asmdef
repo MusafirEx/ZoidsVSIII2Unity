@@ -1,0 +1,7 @@
+{
+  "name": "MusafirEx.ZoidsVSIII2Unity.Editor",
+  "rootNamespace": "MusafirEx.ZoidsVSIII2Unity",
+  "includePlatforms": ["Editor"],
+  "allowUnsafeCode": false,
+  "autoReferenced": true
+}
