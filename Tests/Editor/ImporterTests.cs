@@ -1,0 +1,90 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace MusafirEx.ZoidsVSIII2Unity.Tests
+{
+    public sealed class ImporterTests
+    {
+        private string folder;
+
+        [SetUp]
+        public void CreateScratchFolder()
+        {
+            string guid = AssetDatabase.CreateFolder("Assets", "ZoidsImportTest_" + Guid.NewGuid().ToString("N"));
+            folder = AssetDatabase.GUIDToAssetPath(guid);
+            Assert.That(folder, Does.StartWith("Assets/ZoidsImportTest_"));
+        }
+
+        [TearDown]
+        public void RemoveScratchFolder()
+        {
+            if (folder != null && folder.StartsWith("Assets/ZoidsImportTest_", StringComparison.Ordinal))
+                AssetDatabase.DeleteAsset(folder);
+        }
+
+        private string Import(string file, byte[] bytes)
+        {
+            string path = folder + "/" + file;
+            File.WriteAllBytes(path, bytes);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            return path;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ImportsRigTextureAndClips(bool pc)
+        {
+            var bytes = Convert.FromBase64String(pc ? Synthetic.ZoidsPC : Synthetic.GameCube);
+            Import("sample.zvsbank", bytes);
+            string path = Import("sample.zvsdat", bytes);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.That(prefab, Is.Not.Null);
+            var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            Assert.That(assets.OfType<Mesh>().Count(), Is.EqualTo(2));
+            Assert.That(assets.OfType<Texture2D>().Single().width, Is.EqualTo(2));
+            Assert.That(assets.OfType<AnimationClip>().Count(), Is.EqualTo(2));
+            var skin = prefab.GetComponentInChildren<SkinnedMeshRenderer>();
+            Assert.That(skin.bones.Length, Is.EqualTo(2));
+            Assert.That(skin.sharedMesh.boneWeights[0].weight0, Is.EqualTo(.75f).Within(.001f));
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var joint = clone.transform.Find("Model_00/joint_0000/mtp_0_joint");
+                Assert.That(joint.localPosition.x, Is.EqualTo(-2f));
+                foreach (var clip in assets.OfType<AnimationClip>())
+                {
+                    Assert.That(clip.length, Is.EqualTo(.1f).Within(.0001f));
+                    clip.SampleAnimation(clone, .05f);
+                    Assert.That(joint.localPosition.x, Is.EqualTo(-5f).Within(.001f));
+                    Assert.That(Quaternion.Angle(joint.localRotation, Quaternion.AngleAxis(-45, Vector3.forward)),
+                        Is.LessThan(.1f));
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            importer.scale = .25f;
+            importer.pairAnimationBank = false;
+            importer.SaveAndReimport();
+            var scaled = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.That(scaled.transform.Find("Model_00/joint_0000/mtp_0_joint").localPosition.x, Is.EqualTo(-.5f));
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ImportsRecordAssets()
+        {
+            var voice = new byte[] { 0,0,0,1, 0,0,0,8, 1,2,0,29, 1,2,3,255 };
+            string path = Import("pilot.zvssc", voice);
+            Assert.That(AssetDatabase.LoadAssetAtPath<TextAsset>(path).text, Does.Contain("Pilot"));
+            var mission = new byte[0x3300];
+            mission[0x2ad7] = 42;
+            path = Import("mission.zvsmg", mission);
+            Assert.That(AssetDatabase.LoadAssetAtPath<TextAsset>(path).text, Does.Contain("42"));
+        }
+    }
+}

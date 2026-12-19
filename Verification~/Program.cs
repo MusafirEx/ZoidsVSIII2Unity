@@ -57,6 +57,8 @@ internal static partial class Program
         Archive(Synthetic.GameCube, Synthetic.ZoidsPC, false);
         Archive(Synthetic.ZoidsPC, Synthetic.GameCube, true);
         Packets();
+        Textures(false);
+        Textures(true);
         Reject(() => Mission.Read(new byte[0x321c], SourceOrder.Auto), "ambiguous order");
         Reject(() => Mission.Read(new byte[4], SourceOrder.GameCube), "truncated mission");
         Reject(() => VoiceScripts.Read(new byte[3], SourceOrder.Auto), "truncated script");
