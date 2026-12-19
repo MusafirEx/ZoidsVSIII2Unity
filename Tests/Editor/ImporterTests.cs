@@ -34,13 +34,31 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return path;
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ImportsRigTextureAndClips(bool pc)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void ImportsRigTextureAndClips(bool pc, bool nativeDat)
         {
             var bytes = Convert.FromBase64String(pc ? Synthetic.ZoidsPC : Synthetic.GameCube);
-            Import("sample.zvsbank", bytes);
-            string path = Import("sample.zvsdat", bytes);
+            Import(nativeDat ? "sample_b.dat" : "sample.zvsbank", bytes);
+            string path = Import(nativeDat ? "sample.dat" : "sample.zvsdat", bytes);
+            if (nativeDat)
+            {
+                string guid = AssetDatabase.AssetPathToGUID(path);
+                var previous = Selection.activeObject;
+                try
+                {
+                    Selection.activeObject = AssetDatabase.LoadMainAssetAtPath(path);
+                    Assert.That(Selection.activeObject, Is.Not.Null);
+                    Assert.That(EditorApplication.ExecuteMenuItem("Assets/ZoidsVSIII2Unity/Import Selected"), Is.True);
+                }
+                finally { Selection.activeObject = previous; }
+                Assert.That(AssetDatabase.AssetPathToGUID(path), Is.EqualTo(guid));
+                Assert.That(AssetDatabase.GetImporterOverride(path), Is.EqualTo(typeof(ZoidsImporter)));
+                Assert.That(File.Exists(folder + "/sample.zvsdat"), Is.False);
+                Assert.That(AssetImporter.GetAtPath(folder + "/sample_b.dat"), Is.Not.TypeOf<ZoidsImporter>());
+            }
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             Assert.That(prefab, Is.Not.Null);
             var assets = AssetDatabase.LoadAllAssetsAtPath(path);

@@ -21,6 +21,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool pairAnimationBank = true;
         [Range(1, 120)] public int framesPerSecond = 60;
 
+        internal static bool IsModelPath(string path)
+        {
+            string extension = Path.GetExtension(path ?? "");
+            return extension.Equals(".dat", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".zvsdat", StringComparison.OrdinalIgnoreCase);
+        }
+
         public override void OnImportAsset(AssetImportContext ctx)
         {
             string name = Path.GetFileNameWithoutExtension(ctx.assetPath);

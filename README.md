@@ -3,7 +3,7 @@
 [![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
 [![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
 
-**0.1.0-preview.1** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+**0.1.0-preview.2** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
 ## Install via Unity Package Manager (UPM)
 
@@ -35,7 +35,9 @@ Use **Tools > ZoidsVSIII2Unity > Import File...** or select a source file in the
 | `chara/v_sc/man_NN.sc` | — | Read-only pilot voice rules with conditions, choice IDs and shared script offsets |
 | `menu/map_info_dat/*.mg` | — | Mission stage, objectives, slots, equipment, coordinates and waves |
 
-The menu creates new copies in `Assets/ZoidsVSIII/`. A repeat import chooses an unused filename. The source files stay unchanged. Only the private extensions `.zvsdat`, `.zvssc` and `.zvsmg` are registered with Unity, so other games' generic `.dat` files keep their current importer. When dropping files manually, copy `name.dat` as `name.zvsdat` and `name_b.dat` as **`name.zvsbank`** alongside it. Reimport the model after replacing the bank.
+For models already inside `Assets`, select the original `name.dat` and choose **Assets > ZoidsVSIII2Unity > Import Selected**. The importer is applied to that file in place, preserving its asset path and GUID. You can also select **ZoidsImporter** in the asset's Importer dropdown. Keep `name_b.dat` alongside the model (or in the parent directory for low/HG variants). The bank is paired automatically; it does not need its own importer.
+
+For models outside the project, **Import File...** copies `name.dat` and its bank (if present) into `Assets/ZoidsVSIII/` with their original extensions and applies the importer to the model. Repeated external imports choose an unused matching model/bank name. Generic DAT files keep their own default importers. Existing `.zvsdat` and `.zvsbank` assets continue to work. The script and mission menu still creates `.zvssc` and `.zvsmg` copies.
 
 ## Work with the result
 

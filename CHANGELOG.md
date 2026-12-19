@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-preview.2 — 2026-12-20
+
+- Import original model DAT files in place using a per-asset importer override, preserving their GUID.
+- Preserve DAT filenames and animation bank names when importing from outside the project.
+- Enable model Inspector settings, preview and clip export for DAT assets while retaining legacy ZVSDAT support.
+- Cover native DAT import and bank pairing in the EditMode tests.
+
 ## 0.1.0-preview.1 — 2026-12-19
 
 - Added an Editor-only UPM package for Unity 2022.3 with project-local import copies.

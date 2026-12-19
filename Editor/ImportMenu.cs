@@ -29,7 +29,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         {
             switch (Path.GetExtension(path ?? "").ToLowerInvariant())
             {
-                case ".dat": return ".zvsdat";
+                case ".dat": return ".dat";
                 case ".sc": return ".zvssc";
                 case ".mg": return ".zvsmg";
                 default: return null;
@@ -52,12 +52,14 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 string source = Path.GetFullPath(file);
                 string stem = Path.GetFileNameWithoutExtension(source);
                 string bank = null;
-                if (ext == ".zvsdat")
+                if (ext == ".dat")
                 {
                     if (stem.EndsWith("_b", StringComparison.OrdinalIgnoreCase))
                     {
                         string main = Sibling(source, stem.Substring(0, stem.Length - 2));
-                        if (main != null) { source = main; stem = Path.GetFileNameWithoutExtension(main); }
+                        if (main == null) throw new InvalidDataException("Select the base model DAT for this animation bank.");
+                        source = main;
+                        stem = Path.GetFileNameWithoutExtension(main);
                     }
                     bank = Sibling(source, stem + "_b");
                     string variant = Path.GetFileName(Path.GetDirectoryName(source));
@@ -72,22 +74,40 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 else if (ext == ".zvssc") VoiceScripts.Read(BinaryData.Load(source), SourceOrder.Auto);
                 else Mission.Read(BinaryData.Load(source), SourceOrder.GameCube); // size validation, order inferred on import
 
+                if (ext == ".dat")
+                {
+                    // Preserve the original path and .meta for a model already under Assets.
+                    string assetsRoot = Path.GetFullPath("Assets").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        + Path.DirectorySeparatorChar;
+                    var comparison = Application.platform == RuntimePlatform.WindowsEditor
+                        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                    if (source.StartsWith(assetsRoot, comparison))
+                    {
+                        string existingPath = "Assets/" + source.Substring(assetsRoot.Length).Replace('\\', '/');
+                        ImportDat(existingPath);
+                        return;
+                    }
+                }
+
                 if (!AssetDatabase.IsValidFolder(Folder))
                     AssetDatabase.CreateFolder("Assets", "ZoidsVSIII");
                 if (!AssetDatabase.IsValidFolder(Folder)) throw new IOException("Could not create " + Folder);
                 string path = Folder + "/" + stem + ext;
-                for (int i = 1; File.Exists(path) || (ext == ".zvsdat" && File.Exists(Path.ChangeExtension(path, ".zvsbank"))); i++)
+                for (int i = 1; File.Exists(path) || (ext == ".dat" && File.Exists(BankPath(path))); i++)
                     path = Folder + "/" + stem + "_" + i + ext;
-                string paired = Path.ChangeExtension(path, ".zvsbank");
+                string paired = BankPath(path);
                 if (bank != null)
                 {
                     File.Copy(bank, paired, false);
                     AssetDatabase.ImportAsset(paired, ImportAssetOptions.ForceSynchronousImport);
                 }
                 File.Copy(source, path, false);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-                Selection.activeObject = AssetDatabase.LoadMainAssetAtPath(path);
-                EditorGUIUtility.PingObject(Selection.activeObject);
+                if (ext == ".dat") ImportDat(path);
+                else
+                {
+                    AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                    SelectAsset(path);
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
@@ -95,12 +115,32 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
+        private static string BankPath(string modelPath) =>
+            Path.ChangeExtension(modelPath, null) + "_b.dat";
+
+        private static void ImportDat(string path)
+        {
+            // Register an override for this asset only. Other DAT formats keep their own importer.
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            if (AssetDatabase.GetImporterOverride(path) != typeof(ZoidsImporter))
+                AssetDatabase.SetImporterOverride<ZoidsImporter>(path);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            SelectAsset(path);
+        }
+
+        private static void SelectAsset(string path)
+        {
+            Selection.activeObject = AssetDatabase.LoadMainAssetAtPath(path);
+            EditorGUIUtility.PingObject(Selection.activeObject);
+        }
+
         internal static string SelectedPath => AssetDatabase.GetAssetPath(Selection.activeObject);
 
         [MenuItem(Menu + "Export Selected Clips", true)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", true)]
         internal static bool IsModel() =>
-            string.Equals(Path.GetExtension(SelectedPath), ".zvsdat", StringComparison.OrdinalIgnoreCase);
+            ZoidsImporter.IsModelPath(SelectedPath) && AssetImporter.GetAtPath(SelectedPath) is ZoidsImporter &&
+            AssetDatabase.LoadMainAssetAtPath(SelectedPath) is GameObject;
 
         [MenuItem(Menu + "Export Selected Clips", false, 30)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", false, 50)]

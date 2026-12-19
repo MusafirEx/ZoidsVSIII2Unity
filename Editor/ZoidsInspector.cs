@@ -22,7 +22,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var importer = (ZoidsImporter)target;
             string path = importer.assetPath, ext = Path.GetExtension(path).ToLowerInvariant();
             serializedObject.Update();
-            if (ext == ".zvsdat")
+            bool isModel = ZoidsImporter.IsModelPath(path);
+            if (isModel)
             {
                 Field("scale");
                 Field("mirrorX");
@@ -51,8 +52,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 current = data;
                 script = 0;
-                voice = ext == ".zvssc" ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
-                mission = ext == ".zvsmg" ? JsonUtility.FromJson<Mission>(data.text) : null;
+                voice = ext == ".zvssc" || ext == ".sc" ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
+                mission = ext == ".zvsmg" || ext == ".mg" ? JsonUtility.FromJson<Mission>(data.text) : null;
             }
             EditorGUILayout.Space();
             if (voice != null) Voice();
@@ -62,7 +63,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
                 EditorGUILayout.HelpBox(data.text, MessageType.None);
             }
-            if (GUILayout.Button(ext == ".zvsdat" ? "Copy Import Report" : "Copy JSON"))
+            if (GUILayout.Button(isModel ? "Copy Import Report" : "Copy JSON"))
                 EditorGUIUtility.systemCopyBuffer = data.text;
         }
 
