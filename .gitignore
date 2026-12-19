@@ -152,3 +152,4 @@ Verification~/obj/
 Verification~/EditorCompile/bin/
 Verification~/EditorCompile/obj/
 !Verification~/EditorCompile/UnityApi.csproj
+!Verification~/EditorCompile/Tests.csproj

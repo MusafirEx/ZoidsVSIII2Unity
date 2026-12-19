@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>MusafirEx.ZoidsVSIII2Unity.Editor.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Tests/Editor/**/*.cs" />
+    <Reference Include="$(UnityManaged)/UnityEngine/*.dll;$(UnityManaged)/UnityEditor.*.dll;$(UnityManaged)/UnityEditor/UnityEditor.*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="bin/Release/netstandard2.1/MusafirEx.ZoidsVSIII2Unity.Editor.dll" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+  </ItemGroup>
+</Project>

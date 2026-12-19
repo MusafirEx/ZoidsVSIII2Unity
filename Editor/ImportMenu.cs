@@ -60,7 +60,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (main != null) { source = main; stem = Path.GetFileNameWithoutExtension(main); }
                     }
                     bank = Sibling(source, stem + "_b");
-                    if (bank == null && string.Equals(Path.GetFileName(Path.GetDirectoryName(source)), "low", StringComparison.OrdinalIgnoreCase))
+                    string variant = Path.GetFileName(Path.GetDirectoryName(source));
+                    if (bank == null && (string.Equals(variant, "low", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(variant, "HG", StringComparison.OrdinalIgnoreCase)))
                         bank = Sibling(Path.GetDirectoryName(source), stem + "_b");
                     // Exclude unrelated .dat tables before creating project files.
                     _ = new HsdArchive(BinaryData.Load(source));

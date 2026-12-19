@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Editor/**/*.cs" />
-    <Reference Include="$(UnityManaged)/UnityEngine/*.dll;$(UnityManaged)/UnityEditor*.dll;$(UnityManaged)/UnityEditor/*.dll">
+    <Reference Include="$(UnityManaged)/UnityEngine/*.dll;$(UnityManaged)/UnityEditor.*.dll;$(UnityManaged)/UnityEditor/UnityEditor.*.dll">
       <Private>false</Private>
     </Reference>
   </ItemGroup>

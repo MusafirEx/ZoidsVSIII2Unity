@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'package.json'
+      - 'Editor/**/*.cs'
+      - 'Tests/Editor/**/*.cs'
       - '.github/workflows/unity-api.yml'
       - 'Verification~/EditorCompile/**'
 permissions:
@@ -34,3 +36,5 @@ jobs:
           echo "UnityManaged=$(dirname "$(dirname "$core")")" >> "$GITHUB_ENV"
       - name: Build the Editor assembly without starting Unity
         run: dotnet build Verification~/EditorCompile/UnityApi.csproj -c Release
+      - name: Compile the EditMode tests
+        run: dotnet build Verification~/EditorCompile/Tests.csproj -c Release -p:BaseIntermediateOutputPath=obj/tests/
