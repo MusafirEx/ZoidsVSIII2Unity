@@ -241,7 +241,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (src.Pixels != null)
             {
                 var image = new Texture2D(src.Width, src.Height, TextureFormat.RGBA32, true) { name = id + "_Texture" };
-                image.LoadRawTextureData(src.Pixels);
+                // The decoder supplies mip level zero only; Unity generates the remaining levels in Apply.
+                image.SetPixelData(src.Pixels, 0);
                 image.Apply(true, false);
                 foreach (string property in new[] { "_BaseMap", "_BaseColorMap", "_MainTex" })
                     if (material.HasProperty(property)) material.SetTexture(property, image);
