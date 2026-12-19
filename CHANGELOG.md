@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.3 — 2026-12-20
+
+- Automatically detect and import valid model DAT assets on addition, move and first Editor load, including existing assets.
+- Skip animation banks, unrelated DAT files and other packages' importers.
+
 ## 0.1.0-preview.2 — 2026-12-20
 
 - Import original model DAT files in place using a per-asset importer override, preserving their GUID.

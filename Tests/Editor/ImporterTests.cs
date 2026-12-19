@@ -94,6 +94,26 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void AutoAssignsOriginalDatAndSkipsBankAndUnrelatedDat()
+        {
+            var bytes = Convert.FromBase64String(Synthetic.GameCube);
+            string bank = Import("automatic_b.dat", bytes);
+            string unrelated = Import("unrelated.dat", new byte[64]);
+            string model = Import("automatic.dat", bytes);
+            string guid = AssetDatabase.AssetPathToGUID(model);
+
+            Assert.That(DatAutoImporter.TryAssign(bank), Is.False);
+            Assert.That(DatAutoImporter.TryAssign(unrelated), Is.False);
+            Assert.That(DatAutoImporter.TryAssign(model), Is.True);
+            Assert.That(AssetDatabase.AssetPathToGUID(model), Is.EqualTo(guid));
+            Assert.That(AssetDatabase.LoadAssetAtPath<GameObject>(model), Is.Not.Null);
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(model).OfType<AnimationClip>().Count(), Is.EqualTo(2));
+            Assert.That(DatAutoImporter.TryAssign(model), Is.False);
+            Assert.That(AssetDatabase.GetImporterOverride(bank), Is.Null);
+            Assert.That(AssetDatabase.GetImporterOverride(unrelated), Is.Null);
+        }
+
+        [Test]
         public void ImportsRecordAssets()
         {
             var voice = new byte[] { 0,0,0,1, 0,0,0,8, 1,2,0,29, 1,2,3,255 };
