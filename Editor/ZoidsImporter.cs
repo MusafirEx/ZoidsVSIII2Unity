@@ -13,7 +13,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         [Min(0.000001f)] public float scale = 1;
         public bool mirrorX = true;
         public bool flipV = true;
-        public bool reverseWinding;
+        public bool reverseWinding = true;
         public bool importGeometry = true;
         public bool importTextures = true;
         public Shader shaderOverride;
