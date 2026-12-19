@@ -29,6 +29,7 @@ internal static partial class Program
             for (int i = 0; i < 384; i++)
                 bytes[32 + start + i] = (byte)((i * 43 + 17) & (fmt == 10 && i % 2 == 0 ? 192 : 255));
             var decoded = archive.Pixels(start, 9, 7, fmt, slot);
+            Check(ReferenceEquals(decoded, archive.Pixels(start, 9, 7, fmt, slot)), "shared decoded texture");
             uint check = 0;
             foreach (byte b in decoded) check = unchecked(check * 31 + b);
             Check(check == reference[n], $"GX {fmt} in {archive.Layout}: got {check}, expected {reference[n]}");

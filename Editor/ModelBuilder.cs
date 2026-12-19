@@ -23,6 +23,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly HsdArchive archive;
         private readonly Report report = new Report();
         private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
+        private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
         private readonly ClipBuilder clips;
         private readonly Matrix4x4 conversion;
 
@@ -58,7 +59,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (report.animations > 0) root.AddComponent<Animator>();
             report.warnings = archive.Warnings.ToArray();
             if (report.warnings.Length > 0)
-                ctx.LogImportWarning($"{report.warnings.Length} import warnings. {report.warnings[0]} See the import report.");
+                ctx.LogImportWarning($"{ctx.assetPath}: {report.warnings.Length} import warnings. {report.warnings[0]} See the import report.");
             var summary = new TextAsset(JsonUtility.ToJson(report, true)) { name = name + "_ImportReport" };
             ctx.AddObjectToAsset("report", summary);
         }
@@ -240,14 +241,18 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 if (material.HasProperty(property)) material.SetColor(property, tint);
             if (src.Pixels != null)
             {
-                var image = new Texture2D(src.Width, src.Height, TextureFormat.RGBA32, true) { name = id + "_Texture" };
-                // The decoder supplies mip level zero only; Unity generates the remaining levels in Apply.
-                image.SetPixelData(src.Pixels, 0);
-                image.Apply(true, false);
+                if (!textures.TryGetValue(src.Pixels, out Texture2D image))
+                {
+                    image = new Texture2D(src.Width, src.Height, TextureFormat.RGBA32, true) { name = id + "_Texture" };
+                    // The decoder supplies mip level zero only; Unity generates the remaining levels in Apply.
+                    image.SetPixelData(src.Pixels, 0);
+                    image.Apply(true, false);
+                    ctx.AddObjectToAsset(image.name, image);
+                    textures.Add(src.Pixels, image);
+                    report.textures++;
+                }
                 foreach (string property in new[] { "_BaseMap", "_BaseColorMap", "_MainTex" })
                     if (material.HasProperty(property)) material.SetTexture(property, image);
-                ctx.AddObjectToAsset(image.name, image);
-                report.textures++;
             }
             ctx.AddObjectToAsset(id, material);
             materials.Add(address, material);

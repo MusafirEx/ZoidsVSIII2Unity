@@ -122,8 +122,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             // The override is persisted in the asset metadata. Do this outside the import callback.
             try
             {
+                // SetImporterOverride already reimports the asset.
                 AssetDatabase.SetImporterOverride<ZoidsImporter>(path);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
                 return true;
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)

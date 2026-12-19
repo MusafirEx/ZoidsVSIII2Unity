@@ -3,7 +3,7 @@
 [![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
 [![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
 
-**0.1.0-preview.3** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+**0.1.0-preview.4** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
 ## Install via Unity Package Manager (UPM)
 
@@ -56,7 +56,7 @@ For models outside the project, **Import File...** copies `name.dat` and its ban
 | --- | --- | --- |
 | Archives | Big-endian GameCube HSD and little-endian ZoidsPC Z64H v1. Relocated zero can point to a valid object. Roots include `scene_data`, `*_model_set` and `*_joint`. | No disc, compressed container, external-reference or master-table reader. |
 | Geometry | Direct and indexed GX attributes, triangle lists, strips, fans and quads. Per-corner positions, normals and UV0. Shared joints and envelope palettes. | Up to four influences per vertex. No morph shapes, instanced children or render-time model-node corrections. |
-| Texture | First texture per material. I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8, C14X2 and CMPR. | Approximate Unity shading. No TEV reconstruction, layered materials or animated textures. |
+| Texture | First texture per material, shared across materials when image and palette match. I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8, C14X2 and CMPR. | Approximate Unity shading. No TEV reconstruction, layered materials or animated textures. |
 | Motion | Embedded and paired transform tracks. Sampled position, scale and quaternion rotation with rest values for missing axes. Bank clips start below the root. | Frame rate defaults to 60 and is adjustable. No runtime IK, constraints, material animation, visibility or sound events. Non-uniform parent scale and quaternion-flag joints can differ. |
 | Records | Voice script offsets, signed choices and conditions. Mission units, waves and selected objective fields. | Unknown fields are left uninterpreted. No general game decompiler. |
 

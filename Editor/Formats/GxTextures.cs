@@ -16,6 +16,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
     internal sealed partial class HsdArchive
     {
         internal readonly Dictionary<int, SurfaceData> Materials = new Dictionary<int, SurfaceData>();
+        private readonly Dictionary<(int start, int width, int height, int format, int palette), byte[]> decodedTextures =
+            new Dictionary<(int, int, int, int, int), byte[]>();
 
         private SurfaceData Surface(int material, bool textures)
         {
@@ -99,8 +101,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
         {
             Require(width > 0 && width <= 4096 && height > 0 && height <= 4096, "Invalid texture dimensions.");
             Require((fmt >= 0 && fmt <= 6) || (fmt >= 8 && fmt <= 10) || fmt == 14, "Unknown GX texture format.");
+            bool indexed = fmt >= 8 && fmt <= 10;
+            var key = (start, width, height, fmt, indexed ? palette : -1);
+            if (decodedTextures.TryGetValue(key, out byte[] cached)) return cached;
+
             int pal = 0, palFmt = 0, entries = 0;
-            if (fmt >= 8 && fmt <= 10)
+            if (indexed)
             {
                 Require(palette >= 0, "Missing texture palette.");
                 pal = Required(palette);
@@ -113,8 +119,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             int tw = th == 8 || fmt == 1 || fmt == 2 || fmt == 9 ? 8 : 4;
             int tileSize = fmt == 6 ? 64 : 32, tiles = (width + tw - 1) / tw;
             gx.Check(start, tileSize * tiles * ((height + th - 1) / th));
-            pixelsLeft -= width * height;
-            Require(pixelsLeft >= 0, "Texture budget reached.");
+            int pixelCount = width * height;
+            Require(pixelCount <= pixelsLeft, "Texture budget reached.");
             var result = new byte[width * height * 4];
             bool badIndex = false;
             for (int y = 0; y < height; y++)
@@ -147,6 +153,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 result[dst] = v.R; result[dst + 1] = v.G; result[dst + 2] = v.B; result[dst + 3] = v.A;
             }
             if (badIndex) Warn("Out-of-range palette indices were made transparent.");
+            pixelsLeft -= pixelCount;
+            decodedTextures.Add(key, result);
             return result;
         }
     }

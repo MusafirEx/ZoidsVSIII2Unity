@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-preview.4 — 2026-12-20
+
+- Reuse decoded images and Unity texture sub-assets across materials sharing an image and palette.
+- Charge the texture budget only for successful unique decodes and allow smaller textures after an oversized texture is skipped.
+- Remove the redundant automatic reimport and include the source path in import warnings.
+- Increment the importer version so existing assets reflect the texture changes.
+
 ## 0.1.0-preview.3 — 2026-12-20
 
 - Automatically detect and import valid model DAT assets on addition, move and first Editor load, including existing assets.
