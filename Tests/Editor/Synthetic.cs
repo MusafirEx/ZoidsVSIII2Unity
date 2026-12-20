@@ -42,6 +42,55 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return bytes;
         }
 
+        // A sibling two-segment chain targets the existing animated synthetic joint.
+        internal static byte[] WithIK(bool pc)
+        {
+            byte[] source = System.Convert.FromBase64String(pc ? ZoidsPC : GameCube);
+            int Read(int pos)
+            {
+                int v = 0;
+                for (int i = 0; i < 4; i++) v |= source[pos + (pc ? i : 3 - i)] << (8 * i);
+                return v;
+            }
+            int size = Read(4), count = Read(8), ptr = pc ? 8 : 4;
+            int jointSize = pc ? 96 : 64, descriptorSize = pc ? 24 : 12;
+            int a = size, b = a + jointSize, e = b + jointSize;
+            int ra = e + jointSize, rb = ra + descriptorSize, re = rb + descriptorSize;
+            int hintA = re + descriptorSize, hintB = hintA + 8;
+            int extra = hintB + 8 - size;
+            int target = pc ? 32 : 64, refOffset = pc ? 0x58 : 0x3c;
+            int payload = pc ? 16 : 8;
+            int[] slots = { target + 3 * ptr, a + 2 * ptr, b + 2 * ptr, a + refOffset,
+                b + refOffset, e + refOffset, ra + payload, rb + payload, re + payload };
+            int[] addresses = { a, b, e, ra, rb, re, hintA, hintB, target };
+            var bytes = new byte[source.Length + extra + slots.Length * 4];
+            void Put(int pos, int value)
+            {
+                for (int i = 0; i < 4; i++) bytes[pos + (pc ? i : 3 - i)] = (byte)(value >> (8 * i));
+            }
+            System.Array.Copy(source, 0, bytes, 0, 32 + size);
+            System.Array.Copy(source, 32 + size, bytes, 32 + size + extra, count * 4);
+            System.Array.Copy(source, 32 + size + count * 4, bytes,
+                32 + size + extra + (count + slots.Length) * 4, source.Length - (32 + size + count * 4));
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Put(32 + slots[i], addresses[i]);
+                Put(32 + size + extra + (count + i) * 4, slots[i]);
+            }
+            foreach (int j in new[] { a, b, e })
+                for (int i = 0; i < 3; i++) Put(32 + j + 5 * ptr + 12 + i * 4, 0x3f800000);
+            Put(32 + a + ptr, 1 << 21);
+            Put(32 + b + ptr, 2 << 21);
+            Put(32 + e + ptr, 3 << 21);
+            Put(32 + ra + ptr, unchecked((int)0xC0000001));
+            Put(32 + rb + ptr, unchecked((int)0xC0000001));
+            Put(32 + re + ptr, unchecked((int)0x90000001));
+            Put(32 + hintA, 0x40400000); // length 3
+            Put(32 + hintB, 0x40800000); // length 4
+            Put(0, bytes.Length); Put(4, size + extra); Put(8, count + slots.Length);
+            return bytes;
+        }
+
         internal const string GameCube =
             "AAAEYwAAA6AAAAAfAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAD+AAAA/gAAA" +
             "P4AAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAAAAAAAAAAA/gAAAP4AAAD+AAABAAAAA" +

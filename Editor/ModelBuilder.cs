@@ -17,7 +17,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public string bankPath;
             public int embeddedAnimations, bankAnimations;
             public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
-            public int jointReferences, activeJointReferences, ikJoints, referenceBakeSkipped, unsupportedReferences;
+            public int jointReferences, activeJointReferences, ikJoints, ikChains, ikCoveredJoints, referenceBakeSkipped, unsupportedReferences;
+            public long ikFrameAttempts, ikFrameSolved;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -66,8 +67,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (report.animations > 0) root.AddComponent<Animator>();
             report.referenceDetails = referenceDetails.ToArray();
             report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
+            report.ikFrameAttempts = clips.IKFrameAttempts;
+            report.ikFrameSolved = clips.IKFrameSolved;
+            if (report.ikFrameSolved < report.ikFrameAttempts) archive.Warn("Some IK frame solves were skipped (degenerate target or dependency).");
             if (report.referenceBakeSkipped > 0) archive.Warn("Joint reference bake budget reached; raw animation was retained for some clips.");
-            if (report.ikJoints > 0) archive.Warn("IK joints detected; the current reference bake does not evaluate IK chains.");
+            if (report.ikJoints > report.ikCoveredJoints) archive.Warn("Some IK joints remain outside supported chains.");
+            if (!options.bakeIKChains && report.ikChains > 0) archive.Warn("IK chain baking is disabled.");
             report.warnings = archive.Warnings.ToArray();
             if (report.warnings.Length > 0)
                 ctx.LogImportWarning($"{ctx.assetPath}: {report.warnings.Length} import warnings. {report.warnings[0]} See the import report.");
@@ -89,6 +94,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var bones = new Transform[model.Joints.Count];
             var names = new HashSet<string>();
             report.joints += bones.Length;
+            report.ikChains += ClipBuilder.CountIKChains(model, out int covered);
+            report.ikCoveredJoints += covered;
             for (int j = 0; j < bones.Length; j++)
             {
                 Joint joint = model.Joints[j];
@@ -97,10 +104,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 {
                     report.jointReferences++;
                     if (reference.Active) report.activeJointReferences++;
-                    if (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4)
+                    if (reference.Type != 0x40000000 && (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4))
                         report.unsupportedReferences++;
                     if (referenceDetails.Count < 1024)
-                        referenceDetails.Add($"{label}/{joint.Name} flags=0x{reference.Flags:X8} target=" +
+                        referenceDetails.Add($"{label}/{joint.Name} jointKind={(joint.Flags >> 21) & 3} flags=0x{reference.Flags:X8} target=" +
                             (reference.Target >= 0 ? model.Joints[reference.Target].Name : "-") +
                             (reference.Type == 0x40000000 ? $" length={reference.Length:R} roll={reference.Roll:R}" : ""));
                 }

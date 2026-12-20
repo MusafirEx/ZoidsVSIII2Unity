@@ -58,6 +58,8 @@ internal static partial class Program
         Archive(Synthetic.ZoidsPC, Synthetic.GameCube, true);
         References(false);
         References(true);
+        IKReferences(false);
+        IKReferences(true);
         Packets();
         Textures(false);
         Textures(true);

@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(4, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(5, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -21,6 +21,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool pairAnimationBank = true;
         [Tooltip("Bake supported cross-joint position, aim and orientation references into AnimationClips.")]
         public bool bakeJointReferences = true;
+        [Tooltip("Bake supported one/two-segment IK chains using descriptor lengths, target and pole links.")]
+        public bool bakeIKChains = true;
         [Range(1, 120)] public int framesPerSecond = 60;
 
         internal static bool IsModelPath(string path)

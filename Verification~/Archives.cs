@@ -68,6 +68,16 @@ internal static partial class Program
             reference.Target == 1, "active RObj link to animated sibling");
     }
 
+    static void IKReferences(bool pc)
+    {
+        var archive = new HsdArchive(Synthetic.WithIK(pc));
+        archive.Decode();
+        var j = archive.Models[0].Joints;
+        Check(j.Count == 5 && j[2].Parent == 0 && j[3].Parent == 2 && j[4].Parent == 3, "IK hierarchy");
+        Check(j[2].References.Single().Length == 3 && j[3].References.Single().Length == 4, "IK lengths");
+        Check(j[4].References.Single().Target == 1, "IK target resolution");
+    }
+
     static void Packets()
     {
         byte[] bytes = Convert.FromBase64String(Synthetic.GameCube);

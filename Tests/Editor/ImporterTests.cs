@@ -54,6 +54,30 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             finally { UnityEngine.Object.DestroyImmediate(clone); }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BakesTwoSegmentIKWithReachClamp(bool pc)
+        {
+            string path = Import("ik.zvsdat", Synthetic.WithIK(pc));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single();
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var control = clone.transform.Find("Model_00/joint_0000/mtp_0_joint");
+                var first = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                var second = first.Find("joint_0003");
+                var end = second.Find("joint_0004");
+                clip.SampleAnimation(clone, .05f);
+                Assert.That(Vector3.Distance(end.position, control.position), Is.LessThan(.001f));
+                Assert.That(Vector3.Distance(first.position, second.position), Is.EqualTo(3).Within(.001f));
+                Assert.That(Vector3.Distance(second.position, end.position), Is.EqualTo(4).Within(.001f));
+                clip.SampleAnimation(clone, .1f);
+                Assert.That(Vector3.Distance(first.position, end.position), Is.EqualTo(7).Within(.001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]

@@ -41,6 +41,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     Field("framesPerSecond");
                     Field("pairAnimationBank");
                     Field("bakeJointReferences");
+                    if (serializedObject.FindProperty("bakeJointReferences").boolValue) Field("bakeIKChains");
                 }
             }
             else Field("sourceOrder");

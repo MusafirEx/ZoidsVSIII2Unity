@@ -12,6 +12,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly ZoidsImporter settings;
         private long samplesLeft;
         internal int ReferenceBakeSkipped { get; private set; }
+        internal long IKFrameAttempts { get; private set; }
+        internal long IKFrameSolved { get; private set; }
         internal ClipBuilder(ZoidsImporter settings, long sampleBudget = 8000000)
         {
             this.settings = settings;
@@ -57,6 +59,56 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return HasLink(j, 1) || HasLink(j, 2) || HasLink(j, 4);
         }
 
+        private sealed class IKChain
+        {
+            internal int First, Second = -1, End;
+            internal JointReference FirstHint, SecondHint;
+        }
+
+        private static JointReference Hint(Joint j)
+        {
+            foreach (var r in j.References)
+                if (r.Active && r.Type == 0x40000000 && r.Length > 0) return r;
+            return null;
+        }
+
+        private static int ChildOfKind(Model model, int index, int kind)
+        {
+            foreach (int child in model.Joints[index].Children)
+                if (JointKind(model.Joints[child]) == kind &&
+                    (model.Joints[child].Flags & 0x800000) == 0) return child;
+            return -1;
+        }
+
+        private static List<IKChain> Chains(Model model)
+        {
+            var result = new List<IKChain>();
+            for (int i = 0; i < model.Joints.Count; i++)
+            {
+                var first = model.Joints[i];
+                if (JointKind(first) != 1 || first.Parent < 0 ||
+                    (first.Flags & 0x800000) != 0) continue;
+                var h1 = Hint(first);
+                if (h1 == null) continue;
+                int second = ChildOfKind(model, i, 2);
+                var h2 = second < 0 ? null : Hint(model.Joints[second]);
+                if (second >= 0 && h2 == null) continue;
+                int end = ChildOfKind(model, second < 0 ? i : second, 3);
+                if (end < 0 || !HasLink(model.Joints[end], 1)) continue;
+                result.Add(new IKChain { First = i, Second = second, End = end,
+                    FirstHint = h1, SecondHint = h2 });
+            }
+            return result;
+        }
+
+        internal static int CountIKChains(Model model, out int coveredJoints)
+        {
+            var chains = Chains(model);
+            coveredJoints = 0;
+            foreach (var c in chains) coveredJoints += c.Second < 0 ? 2 : 3;
+            return chains.Count;
+        }
+
         // Evaluate ordinary cross-branch position, direction/up and orientation links.
         // Use parent-relative Unity transforms after solving reference dependencies.
         // A cyclic dependency is ignored instead of recursing indefinitely.
@@ -66,10 +118,15 @@ namespace MusafirEx.ZoidsVSIII2Unity
             private readonly Transform[] bones;
             private readonly bool mirror;
             private readonly byte[] state;
-            internal ReferencePose(Model model, Transform[] bones, bool mirror)
+            private readonly float scale;
+            private readonly Dictionary<int, IKChain> chains = new Dictionary<int, IKChain>();
+            internal long Solved { get; private set; }
+            internal ReferencePose(Model model, Transform[] bones, bool mirror, float scale, List<IKChain> ik)
             {
                 this.model = model; this.bones = bones; this.mirror = mirror;
                 state = new byte[bones.Length];
+                this.scale = scale;
+                foreach (var c in ik) chains.Add(c.First, c);
             }
 
             private bool Resolve(int i, int depth = 0)
@@ -92,14 +149,125 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (mirror) direction = -direction;
                         Vector3 up = Average(joint, 3, out Vector3 upTarget) ?
                             upTarget - bone.position : Vector3.up;
-                        Vector3 side = Vector3.Cross(direction, up);
-                        if (side.sqrMagnitude > 1e-12f && direction.sqrMagnitude > 1e-12f)
-                            bone.rotation = Quaternion.LookRotation(side, Vector3.Cross(side, direction));
+                        if (TryAim(direction, up, out Quaternion aim)) bone.rotation = aim;
                     }
                     foreach (var r in joint.References)
                         if (IsLink(r) && r.Subtype == 4) { bone.rotation = bones[r.Target].rotation; break; }
                 }
+                if (chains.TryGetValue(i, out IKChain chain))
+                {
+                    if (!SolveChain(chain, depth)) { state[i] = 3; return false; }
+                    Solved++;
+                }
                 state[i] = 2;
+                return true;
+            }
+
+            // Normalize before LookRotation: Unity rejects very small viewing
+            // vectors even if their squared magnitude passes a looser test.
+            private static bool Unit(Vector3 v, out Vector3 unit)
+            {
+                float sq = v.sqrMagnitude;
+                if (!(sq > 1e-16f) || float.IsInfinity(sq)) { unit = Vector3.zero; return false; }
+                unit = v / Mathf.Sqrt(sq);
+                return true;
+            }
+
+            private static bool TryAim(Vector3 x, Vector3 up, out Quaternion rotation)
+            {
+                rotation = Quaternion.identity;
+                if (!Unit(x, out x) || !Unit(up, out up)) return false;
+                if (!Unit(Vector3.Cross(x, up), out Vector3 z)) return false;
+                if (!Unit(Vector3.Cross(z, x), out Vector3 y)) return false;
+                rotation = Quaternion.LookRotation(z, y);
+                return true;
+            }
+
+            private static Vector3 Perpendicular(Vector3 direction, Vector3 candidate)
+            {
+                return candidate - direction * Vector3.Dot(candidate, direction);
+            }
+
+            private bool ResolveLinks(Joint joint, int subtype, int depth)
+            {
+                foreach (var r in joint.References)
+                    if (IsLink(r) && r.Subtype == subtype && !Resolve(r.Target, depth + 1)) return false;
+                return true;
+            }
+
+            // Analytic one/two-segment IK. The descriptor provides the lengths,
+            // the end-effector location reference and (optionally) a pole reference.
+            // Work in world space and write ordinary parent-relative Unity transforms.
+            private bool SolveChain(IKChain c, int depth)
+            {
+                var first = bones[c.First];
+                var end = bones[c.End];
+                var firstJoint = model.Joints[c.First];
+                var endJoint = model.Joints[c.End];
+                if (!ResolveLinks(endJoint, 1, depth) || !ResolveLinks(firstJoint, 3, depth) ||
+                    !Average(endJoint, 1, out Vector3 target)) return false;
+                Vector3 origin = first.parent.position;
+                Vector3 delta = target - origin;
+                if (!Unit(delta, out Vector3 direction)) return false;
+                float distance = delta.magnitude;
+                float l1 = Mathf.Abs(c.FirstHint.Length * scale * first.lossyScale.x);
+                float l2 = c.Second < 0 ? 0 :
+                    Mathf.Abs(c.SecondHint.Length * scale * bones[c.Second].lossyScale.x);
+                if (!(l1 > 1e-7f) || float.IsInfinity(l1) ||
+                    (c.Second >= 0 && (!(l2 > 1e-7f) || float.IsInfinity(l2)))) return false;
+
+                Vector3 pole;
+                if (Average(firstJoint, 3, out Vector3 poleTarget))
+                    pole = poleTarget - origin;
+                else
+                {
+                    pole = Vector3.Cross(first.rotation * Vector3.forward, direction);
+                    if (mirror) pole = -pole;
+                }
+                if (!Unit(Perpendicular(direction, pole), out pole) &&
+                    !Unit(Perpendicular(direction, first.rotation * Vector3.up), out pole) &&
+                    !Unit(Perpendicular(direction, Vector3.up), out pole) &&
+                    !Unit(Perpendicular(direction, Vector3.forward), out pole)) return false;
+                if (c.FirstHint.Roll != 0)
+                    pole = Quaternion.AngleAxis(c.FirstHint.Roll * Mathf.Rad2Deg * (mirror ? -1 : 1), direction) * pole;
+
+                Vector3 upper = direction, lower = direction;
+                Vector3 elbow = origin + direction * l1;
+                Vector3 tip = elbow;
+                if (c.Second >= 0)
+                {
+                    // Clamp reach without changing lengths; choose bend sign from IK hints.
+                    float d = Mathf.Clamp(distance, Mathf.Max(1e-7f, Mathf.Abs(l1 - l2)), l1 + l2);
+                    float along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+                    float height = Mathf.Sqrt(Mathf.Max(0, l1 * l1 - along * along));
+                    if ((c.SecondHint.Flags & 4) != 0) height = -height;
+                    if (!Unit(direction * along + pole * height, out upper)) return false;
+                    elbow = origin + upper * l1;
+                    Vector3 goal = origin + direction * d;
+                    if (!Unit(goal - elbow, out lower)) return false;
+                    tip = elbow + lower * l2;
+                }
+
+                // Keep both joints' Z axes in the same bend plane. Reflection
+                // reverses the signed local X axis, not the world-space endpoint.
+                Vector3 axis = mirror ? -direction : direction;
+                if (!Unit(Vector3.Cross(axis, pole), out Vector3 side)) return false;
+                Vector3 x1 = mirror ? -upper : upper;
+                if (!TryAim(x1, Vector3.Cross(side, x1), out Quaternion q1)) return false;
+                Quaternion q2 = Quaternion.identity;
+                if (c.Second >= 0)
+                {
+                    Vector3 x2 = mirror ? -lower : lower;
+                    if (!TryAim(x2, Vector3.Cross(side, x2), out q2)) return false;
+                }
+                first.position = origin;
+                first.rotation = q1;
+                if (c.Second >= 0)
+                {
+                    bones[c.Second].position = elbow;
+                    bones[c.Second].rotation = q2;
+                }
+                end.position = tip;
                 return true;
             }
 
@@ -127,7 +295,15 @@ namespace MusafirEx.ZoidsVSIII2Unity
         {
             var driven = new List<int>();
             for (int i = 0; i < bones.Length; i++) if (Driven(model.Joints[i])) driven.Add(i);
-            if (driven.Count == 0 || !settings.bakeJointReferences) return;
+            if (!settings.bakeJointReferences) return;
+            var ik = settings.bakeIKChains ? Chains(model) : new List<IKChain>();
+            foreach (var c in ik)
+            {
+                driven.Add(c.First);
+                if (c.Second >= 0) driven.Add(c.Second);
+                driven.Add(c.End);
+            }
+            if (driven.Count == 0) return;
             long cost = (long)(last + 1) * (bones.Length + driven.Count * 7L);
             if (cost > samplesLeft) { ReferenceBakeSkipped++; return; }
 
@@ -147,7 +323,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 keys[k] = new Keyframe[7][];
                 for (int c = 0; c < 7; c++) keys[k][c] = new Keyframe[last + 1];
             }
-            var pose = new ReferencePose(model, bones, settings.mirrorX);
+            var pose = new ReferencePose(model, bones, settings.mirrorX, settings.scale, ik);
             try
             {
                 for (int i = 0; i <= last; i++)
@@ -216,6 +392,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     else { bindings.Add(binding); curves.Add(new AnimationCurve(values)); }
                 }
             }
+            IKFrameAttempts += (long)(last + 1) * ik.Count;
+            IKFrameSolved += pose.Solved;
             samplesLeft -= cost;
         }
 
@@ -277,7 +455,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 }
             }
             // Keep raw curves for unhandled joint types. The extra bake replaces only
-            // position and rotation on explicitly linked ordinary joints.
+            // position and rotation on explicitly linked joints and supported IK chains.
             samplesLeft -= cost;
             BakeReferences(root, bones, model, motion, last, bindings, curves);
             var clip = new AnimationClip { name = id, frameRate = settings.framesPerSecond };

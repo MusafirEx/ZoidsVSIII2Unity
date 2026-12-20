@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.9 — 2026-12-21
+
+- Bake supported one/two-segment IK chains from joint flags, descriptor lengths, endpoint and pole links, including mirrored axes and bend sign.
+- Normalize aim vectors before quaternion construction to avoid zero-viewing-vector logs.
+- Report recognized IK chains and covered joints; bytecode expressions and angular limits still require evaluation.
+
 ## 0.1.0-preview.8 — 2026-12-21
 
 - Decode and report HSD RObj joint references and IK hints from native DAT skeletons.
