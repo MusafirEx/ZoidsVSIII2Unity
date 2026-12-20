@@ -1,6 +1,6 @@
 {
   "name": "com.musafirex.zoidsvsiii2unity",
-  "version": "0.1.0-preview.5",
+  "version": "0.1.0-preview.6",
   "displayName": "ZoidsVSIII2Unity",
   "description": "Unity Editor importer for HSD models, joint animations, pilot voice scripts and mission records from local Zoids VS III files.",
   "unity": "2022.3",

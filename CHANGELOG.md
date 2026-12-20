@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.6 — 2026-12-20
+
+- Audit actual animation playback at five sample times in an isolated preview scene, reporting moving joints and invalid transforms.
+- Add frame stepping and frame input to model preview.
+
 ## 0.1.0-preview.5 — 2026-12-20
 
 - Add the selected model audit for texture, material and animation clip counts, duration, curve count and missing transform bindings.

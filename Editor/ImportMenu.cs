@@ -159,22 +159,39 @@ namespace MusafirEx.ZoidsVSIII2Unity
             summary.AppendLine("ZoidsVSIII2Unity model audit: " + path);
             summary.AppendLine($"Meshes: {assets.OfType<Mesh>().Count()}, materials: {assets.OfType<Material>().Count()}, textures: {assets.OfType<Texture2D>().Count()}");
             summary.AppendLine($"Clips: {clips.Length}; bank: {clips.Count(c => c.name.Contains("_Bank_"))}; embedded: {clips.Count(c => c.name.Contains("_Motion_"))}");
-            int missing = 0, empty = 0;
-            foreach (var clip in clips)
+            int missing = 0, empty = 0, moving = 0, staticPoses = 0, invalid = 0;
+            var details = new System.Text.StringBuilder();
+            var preview = new PreviewRenderUtility();
+            try
             {
-                var bindings = AnimationUtility.GetCurveBindings(clip);
-                var missingPaths = bindings.Where(b => b.type == typeof(Transform) &&
-                    !string.IsNullOrEmpty(b.path) && !root.transform.Find(b.path)).ToArray();
-                int missingInClip = missingPaths.Length;
-                missing += missingInClip;
-                if (bindings.Length == 0 || clip.length <= 0) empty++;
-                summary.AppendLine($"{clip.name}: {clip.length:F3}s, {clip.frameRate:F0} fps, {bindings.Length} curves, {missingInClip} missing bindings");
-                foreach (string missingPath in missingPaths.Select(b => b.path).Distinct().Take(5))
-                    summary.AppendLine("  Missing: " + missingPath);
+                var instance = preview.InstantiatePrefabInScene(root);
+                var animator = instance.GetComponent<Animator>();
+                if (animator) animator.enabled = false;
+                var playback = new PlaybackAudit(instance);
+                foreach (var clip in clips)
+                {
+                    var bindings = AnimationUtility.GetCurveBindings(clip);
+                    var missingPaths = bindings.Where(b => b.type == typeof(Transform) &&
+                        !string.IsNullOrEmpty(b.path) && !root.transform.Find(b.path)).ToArray();
+                    int missingInClip = missingPaths.Length;
+                    missing += missingInClip;
+                    if (bindings.Length == 0 || clip.length <= 0) empty++;
+                    int changed = playback.Sample(clip);
+                    if (changed < 0) invalid++;
+                    else if (changed > 0) moving++;
+                    else staticPoses++;
+                    string result = changed < 0 ? "non-finite transform" : $"{changed} moving joints (sampled)";
+                    details.AppendLine($"{clip.name}: {clip.length:F3}s, {clip.frameRate:F0} fps, {bindings.Length} curves, {missingInClip} missing bindings, {result}");
+                    foreach (string missingPath in missingPaths.Select(b => b.path).Distinct().Take(5))
+                        details.AppendLine("  Missing: " + missingPath);
+                }
             }
+            finally { preview.Cleanup(); }
             summary.AppendLine($"Missing transform bindings: {missing}; empty or zero-length clips: {empty}");
+            summary.AppendLine($"Playback samples: {moving} moving clips, {staticPoses} unchanged at sampled times, {invalid} invalid transform clips");
             if (report) summary.AppendLine(report.text);
-            if (missing > 0 || empty > 0) Debug.LogWarning(summary.ToString(), root);
+            summary.Append(details);
+            if (missing > 0 || empty > 0 || invalid > 0) Debug.LogWarning(summary.ToString(), root);
             else Debug.Log(summary.ToString(), root);
         }
 
@@ -196,6 +213,74 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
             Selection.activeObject = AssetDatabase.LoadMainAssetAtPath(folder);
             EditorGUIUtility.PingObject(Selection.activeObject);
+        }
+    }
+
+    // A clone in a preview scene is used so the imported model and active scene are never edited.
+    internal sealed class PlaybackAudit
+    {
+        private struct Pose
+        {
+            internal Vector3 position, scale;
+            internal Quaternion rotation;
+
+            internal Pose(Transform joint)
+            {
+                position = joint.localPosition;
+                scale = joint.localScale;
+                rotation = joint.localRotation;
+            }
+
+            internal void Apply(Transform joint)
+            {
+                joint.localPosition = position;
+                joint.localRotation = rotation;
+                joint.localScale = scale;
+            }
+
+            internal bool Valid => Finite(position.x) && Finite(position.y) && Finite(position.z) &&
+                Finite(scale.x) && Finite(scale.y) && Finite(scale.z) && Finite(rotation.x) &&
+                Finite(rotation.y) && Finite(rotation.z) && Finite(rotation.w);
+
+            internal bool Differs(Pose other) =>
+                (position - other.position).sqrMagnitude > 1e-10f ||
+                (scale - other.scale).sqrMagnitude > 1e-10f ||
+                Quaternion.Angle(rotation, other.rotation) > .01f;
+        }
+
+        private readonly GameObject instance;
+        private readonly Transform[] joints;
+        private readonly Pose[] rest, first;
+        private readonly bool[] changed;
+
+        internal PlaybackAudit(GameObject instance)
+        {
+            this.instance = instance;
+            joints = instance.GetComponentsInChildren<Transform>(true);
+            rest = joints.Select(j => new Pose(j)).ToArray();
+            first = new Pose[joints.Length];
+            changed = new bool[joints.Length];
+        }
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+        // Five evenly spaced samples detect movement without treating static pose clips as failures.
+        internal int Sample(AnimationClip clip)
+        {
+            Array.Clear(changed, 0, changed.Length);
+            for (int i = 0; i < joints.Length; i++) rest[i].Apply(joints[i]);
+            for (int sample = 0; sample <= 4; sample++)
+            {
+                clip.SampleAnimation(instance, clip.length * sample / 4f);
+                for (int i = 0; i < joints.Length; i++)
+                {
+                    var pose = new Pose(joints[i]);
+                    if (!pose.Valid) return -1;
+                    if (sample == 0) first[i] = pose;
+                    else if (!changed[i]) changed[i] = pose.Differs(first[i]);
+                }
+            }
+            return changed.Count(value => value);
         }
     }
 }

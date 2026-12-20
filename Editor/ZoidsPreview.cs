@@ -112,7 +112,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private void OnGUI()
         {
             if (preview == null) Load();
-            if (!instance) { EditorGUILayout.HelpBox("Select an imported .zvsdat model.", MessageType.Info); return; }
+            if (!instance) { EditorGUILayout.HelpBox("Select an imported .dat or .zvsdat model.", MessageType.Info); return; }
             int index = EditorGUILayout.Popup("Motion", selected, titles);
             if (index != selected)
             {
@@ -134,6 +134,33 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     time = EditorGUILayout.Slider(time, 0, duration);
                 }
                 if (GUILayout.Button("Frame", GUILayout.Width(55))) Frame();
+            }
+            if (selected > 0)
+            {
+                var clip = clips[selected - 1];
+                float rate = clip.frameRate > 0 ? clip.frameRate : 60;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Previous frame", GUILayout.Width(110)))
+                    {
+                        playing = false;
+                        time = Mathf.Max(0, (Mathf.Ceil(time * rate - .0001f) - 1) / rate);
+                    }
+                    int frame = Mathf.RoundToInt(time * rate);
+                    int maxFrame = Mathf.CeilToInt(clip.length * rate);
+                    int next = EditorGUILayout.IntField($"Frame / {maxFrame}", frame);
+                    if (next != frame)
+                    {
+                        playing = false;
+                        time = Mathf.Clamp(next, 0, maxFrame) / rate;
+                        time = Mathf.Min(time, clip.length);
+                    }
+                    if (GUILayout.Button("Next frame", GUILayout.Width(90)))
+                    {
+                        playing = false;
+                        time = Mathf.Min(clip.length, (Mathf.Floor(time * rate + .0001f) + 1) / rate);
+                    }
+                }
             }
             EditorGUILayout.LabelField("Drag to orbit   •   Scroll to zoom   •   Time in seconds", EditorStyles.miniLabel);
             Rect rect = GUILayoutUtility.GetRect(1, 10000, 1, 10000, GUILayout.ExpandHeight(true), GUILayout.ExpandWidth(true));
