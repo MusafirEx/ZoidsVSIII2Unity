@@ -40,6 +40,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 {
                     Field("framesPerSecond");
                     Field("pairAnimationBank");
+                    Field("bakeJointReferences");
                 }
             }
             else Field("sourceOrder");

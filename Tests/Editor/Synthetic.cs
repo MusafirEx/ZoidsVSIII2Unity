@@ -3,6 +3,45 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
 {
     internal static class Synthetic
     {
+        // Add a sibling to the animated control joint, with an active cross-branch
+        // position reference. This is wholly synthetic, not game data.
+        internal static byte[] WithReference(bool pc)
+        {
+            byte[] source = System.Convert.FromBase64String(pc ? ZoidsPC : GameCube);
+            int Read(int pos)
+            {
+                int v = 0;
+                for (int i = 0; i < 4; i++) v |= source[pos + (pc ? i : 3 - i)] << (8 * i);
+                return v;
+            }
+            int size = Read(4), count = Read(8), ptr = pc ? 8 : 4;
+            int sibling = size, reference = size + (pc ? 96 : 64);
+            int extra = reference - size + (pc ? 24 : 12);
+            var bytes = new byte[source.Length + extra + 12];
+            void Put(int pos, int value)
+            {
+                for (int i = 0; i < 4; i++) bytes[pos + (pc ? i : 3 - i)] = (byte)(value >> (8 * i));
+            }
+            System.Array.Copy(source, 0, bytes, 0, 32 + size);
+            System.Array.Copy(source, 32 + size, bytes, 32 + size + extra, count * 4);
+            System.Array.Copy(source, 32 + size + count * 4, bytes,
+                32 + size + extra + (count + 3) * 4, source.Length - (32 + size + count * 4));
+            int child = pc ? 32 : 64;
+            int nextSlot = child + 3 * ptr;
+            int refSlot = sibling + (pc ? 0x58 : 0x3c);
+            int targetSlot = reference + (pc ? 16 : 8);
+            Put(32 + nextSlot, sibling);
+            Put(32 + refSlot, reference);
+            Put(32 + reference + ptr, unchecked((int)0x90000001));
+            Put(32 + targetSlot, child);
+            for (int i = 0; i < 3; i++) Put(32 + sibling + 5 * ptr + 12 + i * 4, 0x3f800000);
+            Put(32 + size + extra + count * 4, nextSlot);
+            Put(32 + size + extra + (count + 1) * 4, refSlot);
+            Put(32 + size + extra + (count + 2) * 4, targetSlot);
+            Put(0, bytes.Length); Put(4, size + extra); Put(8, count + 3);
+            return bytes;
+        }
+
         internal const string GameCube =
             "AAAEYwAAA6AAAAAfAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAD+AAAA/gAAA" +
             "P4AAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAAAAAAAAAAA/gAAAP4AAAD+AAABAAAAA" +

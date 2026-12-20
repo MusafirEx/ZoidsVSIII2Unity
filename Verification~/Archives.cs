@@ -57,6 +57,17 @@ internal static partial class Program
         }
     }
 
+    static void References(bool pc)
+    {
+        var archive = new HsdArchive(Synthetic.WithReference(pc));
+        archive.Decode();
+        var joints = archive.Models[0].Joints;
+        Check(joints.Count == 3 && joints[2].Parent == 0, "synthetic sibling");
+        var reference = joints[2].References.Single();
+        Check(reference.Active && reference.Type == 0x10000000 && reference.Subtype == 1 &&
+            reference.Target == 1, "active RObj link to animated sibling");
+    }
+
     static void Packets()
     {
         byte[] bytes = Convert.FromBase64String(Synthetic.GameCube);

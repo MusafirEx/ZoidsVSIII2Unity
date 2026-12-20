@@ -17,6 +17,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public string bankPath;
             public int embeddedAnimations, bankAnimations;
             public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
+            public int jointReferences, activeJointReferences, ikJoints, referenceBakeSkipped, unsupportedReferences;
+            public string[] referenceDetails;
             public string[] warnings;
         }
 
@@ -24,6 +26,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly AssetImportContext ctx;
         private readonly HsdArchive archive;
         private readonly Report report = new Report();
+        private readonly List<string> referenceDetails = new List<string>();
         private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
         private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
         private readonly ClipBuilder clips;
@@ -61,6 +64,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             else if (options.importGeometry && report.meshes == 0)
                 archive.Warn("The archive produced a skeleton without renderable triangles.");
             if (report.animations > 0) root.AddComponent<Animator>();
+            report.referenceDetails = referenceDetails.ToArray();
+            report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
+            if (report.referenceBakeSkipped > 0) archive.Warn("Joint reference bake budget reached; raw animation was retained for some clips.");
+            if (report.ikJoints > 0) archive.Warn("IK joints detected; the current reference bake does not evaluate IK chains.");
             report.warnings = archive.Warnings.ToArray();
             if (report.warnings.Length > 0)
                 ctx.LogImportWarning($"{ctx.assetPath}: {report.warnings.Length} import warnings. {report.warnings[0]} See the import report.");
@@ -85,6 +92,18 @@ namespace MusafirEx.ZoidsVSIII2Unity
             for (int j = 0; j < bones.Length; j++)
             {
                 Joint joint = model.Joints[j];
+                if (((joint.Flags >> 21) & 3) != 0) report.ikJoints++;
+                foreach (var reference in joint.References)
+                {
+                    report.jointReferences++;
+                    if (reference.Active) report.activeJointReferences++;
+                    if (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4)
+                        report.unsupportedReferences++;
+                    if (referenceDetails.Count < 1024)
+                        referenceDetails.Add($"{label}/{joint.Name} flags=0x{reference.Flags:X8} target=" +
+                            (reference.Target >= 0 ? model.Joints[reference.Target].Name : "-") +
+                            (reference.Type == 0x40000000 ? $" length={reference.Length:R} roll={reference.Roll:R}" : ""));
+                }
                 string id = joint.Name.Replace('/', '_').Replace('\\', '_').Trim();
                 if (id.Length == 0) id = $"joint_{j:D4}";
                 while (!names.Add(id)) id += "_" + j;

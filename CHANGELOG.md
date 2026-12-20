@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.8 — 2026-12-21
+
+- Decode and report HSD RObj joint references and IK hints from native DAT skeletons.
+- Bake supported ordinary joint position, aim/up and orientation links into Unity animation curves, with dependency and cycle checks.
+- Preserve raw tracks for IK chains, expressions, limits and other unsupported constraint types. Full IK is not implemented in this preview.
+
 ## 0.1.0-preview.7 — 2026-12-20
 
 - Refresh skinned mesh snapshots on each preview repaint so sampled bone transforms are reflected in the rendered geometry.

@@ -11,12 +11,22 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal Vec(float x, float y, float z) { X = x; Y = y; Z = z; }
     }
 
+    internal sealed class JointReference
+    {
+        internal int Flags, Address, Target = -1;
+        internal float Length, Roll;
+        internal int Type => Flags & 0x70000000;
+        internal int Subtype => Flags & 0x0fffffff;
+        internal bool Active => (Flags & unchecked((int)0x80000000)) != 0;
+    }
+
     internal sealed class Joint
     {
         internal string Name;
         internal int At, Parent, Flags;
         internal Vec Position, Rotation, Scale;
         internal float[] InverseBind;
+        internal readonly List<JointReference> References = new List<JointReference>();
         internal readonly List<int> Children = new List<int>();
     }
 
@@ -200,12 +210,46 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
+        // RObj descriptors follow the inverse bind pointer. References are resolved only
+        // after the complete skeleton has been read (forward references are normal).
+        private void ReadReferences(Model model)
+        {
+            foreach (var joint in model.Joints)
+            {
+                try
+                {
+                    foreach (int p in Chain(Pointer(joint.At + At(0x3c, 0x58)), 0, 256))
+                    {
+                        Data.Check(p, At(12, 24));
+                        int flags = Data.I32(p + ptr);
+                        var reference = new JointReference { Flags = flags, Address = p };
+                        joint.References.Add(reference);
+                        int payload = p + At(8, 16);
+                        if (reference.Type == 0x10000000)
+                        {
+                            int address = Pointer(payload);
+                            if (model.ByAddress.TryGetValue(address, out int target)) reference.Target = target;
+                            else Warn(joint.Name + " has an unresolved joint reference.");
+                        }
+                        else if (reference.Type == 0x40000000)
+                        {
+                            int hint = Required(payload);
+                            reference.Length = Data.F32(hint);
+                            reference.Roll = Data.F32(hint + 4);
+                        }
+                    }
+                }
+                catch (InvalidDataException ex) { Warn(joint.Name + " RObj: " + ex.Message); }
+            }
+        }
+
         internal void Decode(bool geometry = true, bool animation = true, bool textures = true)
         {
             foreach (var model in Models)
             {
                 if (model.Root < 0) { Warn("Animation-only model. Import with its base archive."); continue; }
                 Joints(model, model.Root, -1, 0);
+                ReadReferences(model);
                 if (geometry) Geometry(model, textures);
                 if (animation) Motions(model, model.Motions, false);
             }

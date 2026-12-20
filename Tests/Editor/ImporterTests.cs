@@ -34,6 +34,26 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return path;
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BakesPositionReferenceAcrossSiblingBranches(bool pc)
+        {
+            string path = Import("linked.zvsdat", Synthetic.WithReference(pc));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single();
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var control = clone.transform.Find("Model_00/joint_0000/mtp_0_joint");
+                var driven = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                Assert.That(driven, Is.Not.Null);
+                clip.SampleAnimation(clone, .05f);
+                Assert.That(driven.position.x, Is.EqualTo(control.position.x).Within(.001f));
+                Assert.That(driven.position.x, Is.EqualTo(-5f).Within(.001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]
