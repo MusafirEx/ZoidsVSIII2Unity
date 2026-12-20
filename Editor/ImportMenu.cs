@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -159,7 +160,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             summary.AppendLine("ZoidsVSIII2Unity model audit: " + path);
             summary.AppendLine($"Meshes: {assets.OfType<Mesh>().Count()}, materials: {assets.OfType<Material>().Count()}, textures: {assets.OfType<Texture2D>().Count()}");
             summary.AppendLine($"Clips: {clips.Length}; bank: {clips.Count(c => c.name.Contains("_Bank_"))}; embedded: {clips.Count(c => c.name.Contains("_Motion_"))}");
-            int missing = 0, empty = 0, moving = 0, staticPoses = 0, invalid = 0;
+            int missing = 0, empty = 0, moving = 0, staticPoses = 0, invalid = 0, visibleMotion = 0;
             var details = new System.Text.StringBuilder();
             var preview = new PreviewRenderUtility();
             try
@@ -167,7 +168,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 var instance = preview.InstantiatePrefabInScene(root);
                 var animator = instance.GetComponent<Animator>();
                 if (animator) animator.enabled = false;
-                var playback = new PlaybackAudit(instance);
+                using var playback = new PlaybackAudit(instance);
                 foreach (var clip in clips)
                 {
                     var bindings = AnimationUtility.GetCurveBindings(clip);
@@ -180,7 +181,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if (changed < 0) invalid++;
                     else if (changed > 0) moving++;
                     else staticPoses++;
-                    string result = changed < 0 ? "non-finite transform" : $"{changed} moving joints (sampled)";
+                    if (playback.MovingRenderers > 0) visibleMotion++;
+                    string result = changed < 0 ? "non-finite transform" : $"{changed} moving joints, {playback.MovingRenderers} moving visible meshes (sampled)";
                     details.AppendLine($"{clip.name}: {clip.length:F3}s, {clip.frameRate:F0} fps, {bindings.Length} curves, {missingInClip} missing bindings, {result}");
                     foreach (string missingPath in missingPaths.Select(b => b.path).Distinct().Take(5))
                         details.AppendLine("  Missing: " + missingPath);
@@ -189,6 +191,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             finally { preview.Cleanup(); }
             summary.AppendLine($"Missing transform bindings: {missing}; empty or zero-length clips: {empty}");
             summary.AppendLine($"Playback samples: {moving} moving clips, {staticPoses} unchanged at sampled times, {invalid} invalid transform clips");
+            summary.AppendLine($"Visible geometry samples: {visibleMotion} clips move at least one enabled mesh");
             if (report) summary.AppendLine(report.text);
             summary.Append(details);
             if (missing > 0 || empty > 0 || invalid > 0) Debug.LogWarning(summary.ToString(), root);
@@ -217,7 +220,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
     }
 
     // A clone in a preview scene is used so the imported model and active scene are never edited.
-    internal sealed class PlaybackAudit
+    internal sealed class PlaybackAudit : IDisposable
     {
         private struct Pose
         {
@@ -252,6 +255,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly Transform[] joints;
         private readonly Pose[] rest, first;
         private readonly bool[] changed;
+        private readonly GeometryProbe[] geometry;
+        internal int MovingRenderers { get; private set; }
 
         internal PlaybackAudit(GameObject instance)
         {
@@ -260,6 +265,65 @@ namespace MusafirEx.ZoidsVSIII2Unity
             rest = joints.Select(j => new Pose(j)).ToArray();
             first = new Pose[joints.Length];
             changed = new bool[joints.Length];
+            geometry = instance.GetComponentsInChildren<Renderer>(true)
+                .Where(r => r.enabled && r.gameObject.activeInHierarchy && !r.forceRenderingOff)
+                .Select(r => new GeometryProbe(r)).Where(p => p.Valid).ToArray();
+        }
+
+        public void Dispose()
+        {
+            foreach (var probe in geometry) probe.Dispose();
+        }
+
+        private sealed class GeometryProbe : IDisposable
+        {
+            private readonly Renderer renderer;
+            private readonly SkinnedMeshRenderer skin;
+            private readonly Mesh baked;
+            private readonly List<Vector3> vertices = new List<Vector3>();
+            private readonly Vector3[] baseline;
+            private readonly int stride;
+            internal bool Valid => baseline.Length > 0;
+            internal bool Changed { get; private set; }
+
+            internal GeometryProbe(Renderer renderer)
+            {
+                this.renderer = renderer;
+                skin = renderer as SkinnedMeshRenderer;
+                Mesh mesh = skin ? skin.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                int count = mesh && mesh.isReadable ? mesh.vertexCount : 0;
+                stride = Math.Max(1, (count + 31) / 32);
+                baseline = new Vector3[(count + stride - 1) / stride];
+                if (count == 0) return;
+                if (skin) baked = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                else mesh.GetVertices(vertices);
+            }
+
+            internal void Sample(bool firstSample)
+            {
+                if (firstSample) Changed = false;
+                if (Changed) return;
+                if (skin)
+                {
+                    skin.BakeMesh(baked, false);
+                    baked.GetVertices(vertices);
+                }
+                for (int i = 0; i < baseline.Length && i * stride < vertices.Count; i++)
+                {
+                    Vector3 point = renderer.transform.TransformPoint(vertices[i * stride]);
+                    if (firstSample) baseline[i] = point;
+                    else if ((point - baseline[i]).sqrMagnitude > 1e-10f)
+                    {
+                        Changed = true;
+                        break;
+                    }
+                }
+            }
+
+            public void Dispose()
+            {
+                if (baked) UnityEngine.Object.DestroyImmediate(baked);
+            }
         }
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
@@ -268,6 +332,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal int Sample(AnimationClip clip)
         {
             Array.Clear(changed, 0, changed.Length);
+            MovingRenderers = 0;
             for (int i = 0; i < joints.Length; i++) rest[i].Apply(joints[i]);
             for (int sample = 0; sample <= 4; sample++)
             {
@@ -279,7 +344,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if (sample == 0) first[i] = pose;
                     else if (!changed[i]) changed[i] = pose.Differs(first[i]);
                 }
+                foreach (var probe in geometry) probe.Sample(sample == 0);
             }
+            MovingRenderers = geometry.Count(p => p.Changed);
             return changed.Count(value => value);
         }
     }

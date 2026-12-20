@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -14,6 +15,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private int selected;
         private float time, zoom = 1, yaw = 145, pitch = 16;
         private bool playing;
+        private bool loopPreview = true;
+        private readonly List<PreviewSkin> previewSkins = new List<PreviewSkin>();
         private double last;
         private Vector3 center;
         private float radius;
@@ -22,20 +25,31 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private static bool CanOpen() => ImportMenu.IsModel();
 
         [MenuItem(ImportMenu.Menu + "Preview Selected Model", false, 20)]
-        private static void Preview() => Open(ImportMenu.SelectedPath);
+        private static void Preview() => Open(ImportMenu.SelectedPath, Selection.activeObject as AnimationClip);
 
-        internal static void Open(string source)
+        internal static void Open(string source, AnimationClip initialClip = null)
         {
             var window = GetWindow<ZoidsPreview>("VS III Preview");
             window.minSize = new Vector2(390, 300);
             window.path = source;
             window.Load();
+            if (initialClip && window.clips != null)
+            {
+                int index = System.Array.IndexOf(window.clips, initialClip);
+                if (index >= 0)
+                {
+                    window.selected = index + 1;
+                    window.playing = true;
+                    window.last = EditorApplication.timeSinceStartup;
+                }
+            }
             window.Show();
         }
 
         private void OnDisable()
         {
             playing = false;
+            ReleaseSkins();
             preview?.Cleanup();
             preview = null;
             instance = null;
@@ -69,12 +83,60 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         private void ResetPose(GameObject prefab)
         {
+            ReleaseSkins();
             if (instance) DestroyImmediate(instance);
             instance = preview.InstantiatePrefabInScene(prefab);
             var animator = instance.GetComponent<Animator>();
             if (animator) animator.enabled = false;
+            foreach (var skin in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (skin.enabled && skin.gameObject.activeInHierarchy && skin.sharedMesh)
+                    previewSkins.Add(new PreviewSkin(skin));
             playing = false;
             time = 0;
+        }
+
+        private void ReleaseSkins()
+        {
+            foreach (var skin in previewSkins) skin.Dispose();
+            previewSkins.Clear();
+        }
+
+        // CPU baking refreshes vertex positions even when the Animator is disabled in the preview scene.
+        private sealed class PreviewSkin
+        {
+            private readonly SkinnedMeshRenderer source;
+            private readonly Mesh mesh;
+            private bool valid;
+
+            internal PreviewSkin(SkinnedMeshRenderer source)
+            {
+                this.source = source;
+                mesh = new Mesh { name = "Preview baked mesh", hideFlags = HideFlags.HideAndDontSave };
+                mesh.MarkDynamic();
+                Refresh();
+            }
+
+            internal void Refresh()
+            {
+                source.BakeMesh(mesh, false);
+                valid = mesh.vertexCount > 0;
+                source.forceRenderingOff = valid;
+                if (valid) mesh.RecalculateBounds();
+            }
+
+            internal void Draw(PreviewRenderUtility preview)
+            {
+                if (!valid) return;
+                var materials = source.sharedMaterials;
+                for (int i = 0; i < mesh.subMeshCount && i < materials.Length; i++)
+                    if (materials[i]) preview.DrawMesh(mesh, source.localToWorldMatrix, materials[i], i);
+            }
+
+            internal void Dispose()
+            {
+                if (source) source.forceRenderingOff = false;
+                if (mesh) UnityEngine.Object.DestroyImmediate(mesh);
+            }
         }
 
         private void Frame()
@@ -103,7 +165,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             last = now;
             if (time >= clip.length)
             {
-                if (clip.isLooping) time %= clip.length;
+                if (loopPreview || clip.isLooping) time %= clip.length;
                 else { time = clip.length; playing = false; }
             }
             Repaint();
@@ -133,6 +195,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     float duration = selected == 0 ? 1 : clips[selected - 1].length;
                     time = EditorGUILayout.Slider(time, 0, duration);
                 }
+                loopPreview = GUILayout.Toggle(loopPreview, "Loop", GUILayout.Width(54));
                 if (GUILayout.Button("Frame", GUILayout.Width(55))) Frame();
             }
             if (selected > 0)
@@ -181,6 +244,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
             if (e.type != EventType.Repaint || rect.width < 2 || rect.height < 2) return;
             if (selected > 0) clips[selected - 1].SampleAnimation(instance, time);
+            foreach (var skin in previewSkins) skin.Refresh();
             var camera = preview.camera;
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0);
             float distance = radius * 4 * zoom * Mathf.Max(1, rect.height / rect.width);
@@ -188,6 +252,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             camera.nearClipPlane = Mathf.Max(.00001f, radius * .005f);
             camera.farClipPlane = distance + radius * 40;
             preview.BeginPreview(rect, GUIStyle.none);
+            foreach (var skin in previewSkins) skin.Draw(preview);
             preview.Render(true);
             GUI.DrawTexture(rect, preview.EndPreview(), ScaleMode.StretchToFill, false);
         }

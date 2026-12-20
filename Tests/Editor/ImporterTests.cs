@@ -144,21 +144,27 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         public void PlaybackAuditDistinguishesMotionFromConstantPose()
         {
             var root = new GameObject("Audit");
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.right, Vector3.up }, triangles = new[] { 0, 1, 2 } };
+            root.AddComponent<MeshFilter>().sharedMesh = mesh;
+            root.AddComponent<MeshRenderer>();
             var motion = new AnimationClip();
             var pose = new AnimationClip();
             try
             {
                 AnimationUtility.SetEditorCurve(motion, EditorCurveBinding.FloatCurve("", typeof(Transform), "m_LocalPosition.x"), AnimationCurve.Linear(0, 0, 1, 2));
                 AnimationUtility.SetEditorCurve(pose, EditorCurveBinding.FloatCurve("", typeof(Transform), "m_LocalPosition.x"), AnimationCurve.Linear(0, 5, 1, 5));
-                var audit = new PlaybackAudit(root);
+                using var audit = new PlaybackAudit(root);
                 Assert.That(audit.Sample(motion), Is.EqualTo(1));
+                Assert.That(audit.MovingRenderers, Is.EqualTo(1));
                 Assert.That(audit.Sample(pose), Is.EqualTo(0));
+                Assert.That(audit.MovingRenderers, Is.EqualTo(0));
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(motion);
                 UnityEngine.Object.DestroyImmediate(pose);
                 UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(mesh);
             }
         }
 

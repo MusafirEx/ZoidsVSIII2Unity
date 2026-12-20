@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.7 — 2026-12-20
+
+- Refresh skinned mesh snapshots on each preview repaint so sampled bone transforms are reflected in the rendered geometry.
+- Loop preview playback by default and open the selected animation clip directly from the preview menu.
+- Audit visible mesh vertex movement separately from joint movement.
+
 ## 0.1.0-preview.6 — 2026-12-20
 
 - Audit actual animation playback at five sample times in an isolated preview scene, reporting moving joints and invalid transforms.
