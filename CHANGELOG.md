@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.21 — 2026-12-21
+
+- Apply ordinary HSD joint rotation limits 1–6 in the original constraint order (after aim/orientation and before expressions); report their count separately from IK limits.
+- Preserve source Euler channels through descriptor pose and animation sampling, so per-axis expressions do not read an equivalent but different quaternion decomposition. Add a synthetic regression for the 180-degree ambiguity and a rotation limit, in both layouts.
+
 ## 0.1.0-preview.20 — 2026-12-21
 
 - Decode inline RObj rotation limits; honor active second-joint IK bend limits 5/6 in rest pose and baked animation. Aim the second segment toward the actual effector and apply pole roll only when a pole reference exists.

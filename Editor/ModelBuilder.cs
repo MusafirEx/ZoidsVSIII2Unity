@@ -19,7 +19,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
             public int jointReferences, activeJointReferences, ikJoints, ikChains, ikCoveredJoints, referenceBakeSkipped, unsupportedReferences;
             public long ikFrameAttempts, ikFrameSolved, expressionAttempts, expressionSolved;
-            public int expressionReferences, decodedExpressions, ikLimitReferences;
+            public int expressionReferences, decodedExpressions, ikLimitReferences, rotationLimitReferences;
             public bool resolveRestPose;
             public int restPoseChangedJoints, inverseBindSamples;
             public long restPoseIKAttempts, restPoseIKSolved, restPoseExpressionAttempts, restPoseExpressionSolved;
@@ -141,7 +141,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (ClipBuilder.SupportedExpression(reference)) report.decodedExpressions++;
                     }
                     if (ClipBuilder.SupportedIKLimit(joint, reference)) report.ikLimitReferences++;
-                    if (!ClipBuilder.SupportedIKLimit(joint, reference) && !ClipBuilder.SupportedExpression(reference) && reference.Type != 0x40000000 && (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4))
+                    if (ClipBuilder.SupportedRotationLimit(joint, reference)) report.rotationLimitReferences++;
+                    if (!ClipBuilder.SupportedRotationLimit(joint, reference) && !ClipBuilder.SupportedIKLimit(joint, reference) && !ClipBuilder.SupportedExpression(reference) && reference.Type != 0x40000000 && (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4))
                         report.unsupportedReferences++;
                     if (referenceDetails.Count < 1024)
                         referenceDetails.Add($"{label}/{joint.Name} jointKind={(joint.Flags >> 21) & 3} flags=0x{reference.Flags:X8} target=" +

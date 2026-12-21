@@ -104,6 +104,25 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void PreservesSourceEulerAcrossExpressionAndRotationLimit(bool pc)
+        {
+            string path = Import("rotation_expression.zvsdat", Synthetic.WithExpression(pc, true));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single();
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var driven = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                var expected = Quaternion.AngleAxis(-30, Vector3.up);
+                Assert.That(Quaternion.Angle(driven.localRotation, expected), Is.LessThan(.05f));
+                clip.SampleAnimation(clone, .05f);
+                Assert.That(Quaternion.Angle(driven.localRotation, expected), Is.LessThan(.05f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void BakesExpressionScaleFromAnimatedInput(bool pc)
         {
             string path = Import("expression.zvsdat", Synthetic.WithExpression(pc));

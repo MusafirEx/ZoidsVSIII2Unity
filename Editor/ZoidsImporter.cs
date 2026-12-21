@@ -14,7 +14,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public Material material;
     }
 
-    [ScriptedImporter(12, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg", "prm" })]
+    [ScriptedImporter(13, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg", "prm" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts, missions and PRM parameters. HSD archives contain their own layout information.")]

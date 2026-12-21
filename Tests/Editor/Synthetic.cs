@@ -104,7 +104,7 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return bytes;
         }
 
-        internal static byte[] WithExpression(bool pc)
+        internal static byte[] WithExpression(bool pc, bool rotation = false)
         {
             byte[] source = System.Convert.FromBase64String(pc ? ZoidsPC : GameCube);
             int Read(int pos)
@@ -116,10 +116,18 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             int size = Read(4), count = Read(8), ptr = pc ? 8 : 4;
             int joint = size, robj = joint + (pc ? 96 : 64);
             int expr = robj + (pc ? 24 : 12), args = expr + 2 * ptr, code = args + 4 * ptr;
-            int extra = code + 16 - size, control = pc ? 32 : 64;
+            int limit = code + 16;
+            int extra = limit + (rotation ? (pc ? 24 : 12) : 0) - size, control = pc ? 32 : 64;
             int[] slots = {control + 3 * ptr, joint + (pc ? 0x58 : 0x3c),
                 robj + (pc ? 16 : 8), expr, expr + ptr, args + ptr};
             int[] addresses = {joint, robj, expr, code, args, control};
+            if (rotation)
+            {
+                System.Array.Resize(ref slots, slots.Length + 1);
+                System.Array.Resize(ref addresses, addresses.Length + 1);
+                slots[slots.Length - 1] = robj;
+                addresses[addresses.Length - 1] = limit;
+            }
             var bytes = new byte[source.Length + extra + slots.Length * 4];
             void Put(int pos, int val)
             {
@@ -138,6 +146,20 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             Put(32 + robj + ptr, unchecked((int)0xB0000008)); // scale X
             Put(32 + args, 0x10); // input local translation X
             byte[] program = {2, 0, 0, 6, 0x40, 0, 0, 0, 0x19, 1}; // argument times 2
+            if (rotation)
+            {
+                // Control has source X=0, Y=180 degrees: quaternion decomposition
+                // can represent the same orientation with X=180, Y=0, Z=180.
+                Put(32 + control + 5 * ptr, 0);
+                Put(32 + control + 5 * ptr + 4, 0x40490fdb);
+                Put(32 + control + 5 * ptr + 8, 0);
+                Put(32 + joint + 5 * ptr + 4, 0x40490fdb);
+                Put(32 + robj + ptr, unchecked((int)0xB0000001)); // rotation X
+                Put(32 + args, 1); // input local X angle
+                Put(32 + limit + ptr, unchecked((int)0xA0000004)); // Y maximum
+                Put(32 + limit + (pc ? 16 : 8), 0x41f00000); // 30 degrees
+                program = new byte[] {2, 0, 0, 1};
+            }
             System.Array.Copy(program, 0, bytes, 32 + code, program.Length);
             Put(0, bytes.Length); Put(4, size + extra); Put(8, count + slots.Length);
             return bytes;

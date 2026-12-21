@@ -51,6 +51,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             JointKind(j) == 2 && r.Active && r.Type == 0x20000000 &&
             (r.Subtype == 5 || r.Subtype == 6) && !float.IsNaN(r.Limit) && !float.IsInfinity(r.Limit);
 
+        internal static bool SupportedRotationLimit(Joint j, JointReference r) =>
+            JointKind(j) == 0 && (j.Flags & 0x800000) == 0 && r.Active && r.Type == 0x20000000 &&
+            r.Subtype >= 1 && r.Subtype <= 6 && !float.IsNaN(r.Limit) && !float.IsInfinity(r.Limit);
+
         private static bool HasLink(Joint j, int subtype)
         {
             foreach (var r in j.References)
@@ -73,6 +77,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         {
             if ((j.Flags & 0x800000) != 0) return false;
             if (JointKind(j) != 0) return false; // IK chains need their own solver, not direct copying.
+            foreach (var r in j.References) if (SupportedRotationLimit(j, r)) return true;
             return HasLink(j, 1) || HasLink(j, 2) || HasLink(j, 4);
         }
 
@@ -135,6 +140,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             private readonly Transform[] bones;
             private readonly bool mirror;
             private readonly byte[] state;
+            // HSD stores local Euler channels separately from its evaluated matrix.
+            // Preserve the descriptor/animation values for per-channel expressions.
+            private readonly Vector3[] sourceRotations;
             private readonly float scale;
             private readonly bool expressions;
             private readonly int[] expressionStack = new int[256];
@@ -147,9 +155,25 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 this.model = model; this.bones = bones; this.mirror = mirror;
                 state = new byte[bones.Length];
+                sourceRotations = new Vector3[bones.Length];
+                for (int i = 0; i < bones.Length; i++) SetSourceRotation(i, model.Joints[i].Rotation);
                 this.scale = scale;
                 this.expressions = expressions;
                 foreach (var c in ik) chains.Add(c.First, c);
+            }
+
+            internal void SetSourceRotation(int index, Vec radians)
+            {
+                sourceRotations[index] = new Vector3(radians.X, radians.Y, radians.Z) * Mathf.Rad2Deg;
+            }
+
+            private void WriteSourceRotation(int index, Vector3 degrees)
+            {
+                sourceRotations[index] = degrees;
+                float sign = mirror ? -1 : 1;
+                bones[index].localRotation = Quaternion.AngleAxis(degrees.z * sign, Vector3.forward) *
+                    Quaternion.AngleAxis(degrees.y * sign, Vector3.up) *
+                    Quaternion.AngleAxis(degrees.x, Vector3.right);
             }
 
             private bool Resolve(int i, int depth = 0)
@@ -172,10 +196,31 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (mirror) direction = -direction;
                         Vector3 up = Average(joint, 3, out Vector3 upTarget) ?
                             upTarget - bone.position : Vector3.up;
-                        if (TryAim(direction, up, out Quaternion aim)) bone.rotation = aim;
+                        if (TryAim(direction, up, out Quaternion aim))
+                        {
+                            bone.rotation = aim;
+                            sourceRotations[i] = SourceEuler(bone.localRotation);
+                        }
                     }
                     foreach (var r in joint.References)
-                        if (IsLink(r) && r.Subtype == 4) { bone.rotation = bones[r.Target].rotation; break; }
+                        if (IsLink(r) && r.Subtype == 4)
+                        {
+                            bone.rotation = bones[r.Target].rotation;
+                            sourceRotations[i] = SourceEuler(bone.localRotation);
+                            break;
+                        }
+                    // HSD applies ordinary joint limits after position/aim/orientation,
+                    // before evaluating the expression list.
+                    Vector3 limited = sourceRotations[i];
+                    bool hasLimit = false;
+                    foreach (var r in joint.References)
+                    {
+                        if (!SupportedRotationLimit(joint, r)) continue;
+                        int axis = (r.Subtype - 1) / 2;
+                        limited[axis] = (r.Subtype & 1) != 0 ? Mathf.Max(limited[axis], r.Limit) : Mathf.Min(limited[axis], r.Limit);
+                        hasLimit = true;
+                    }
+                    if (hasLimit) WriteSourceRotation(i, limited);
                 }
                 if (expressions && ExpressionDriven(joint)) EvaluateExpressions(i, depth);
                 if (chains.TryGetValue(i, out IKChain chain))
@@ -201,8 +246,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 }
                 else
                 {
-                    x = 0;
-                    z = Mathf.Atan2(-m[0, 1], m[1, 1]);
+                    // Match HSD's X-only representation at the Euler singularity.
+                    x = Mathf.Atan2((y >= 0 ? 1f : -1f) * m[0, 1], m[1, 1]);
+                    z = 0;
                 }
                 float sign = mirror ? -1 : 1;
                 return new Vector3(x, y * sign, z * sign) * Mathf.Rad2Deg;
@@ -222,7 +268,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     for (int axis = 0; axis < 3; axis++)
                         if ((input.Flags & (start << axis)) != 0) expressionArgs.Add(value[axis]);
                 }
-                Add(1, SourceEuler(t.localRotation));
+                Add(1, sourceRotations[input.Joint]);
                 Add(0x10, SourcePosition(t.localPosition));
                 Add(0x80, t.localScale);
                 Add(0x10000, SourceEuler(t.rotation));
@@ -248,12 +294,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     int channel = r.Subtype;
                     if (channel <= 3)
                     {
-                        Vector3 euler = SourceEuler(bone.localRotation);
-                        euler[channel - 1] = value % 360f;
-                        float sign = mirror ? -1 : 1;
-                        bone.localRotation = Quaternion.AngleAxis(euler.z * sign, Vector3.forward) *
-                            Quaternion.AngleAxis(euler.y * sign, Vector3.up) *
-                            Quaternion.AngleAxis(euler.x, Vector3.right);
+                        Vector3 euler = sourceRotations[index];
+                        euler[channel - 1] = value;
+                        WriteSourceRotation(index, euler);
                     }
                     else if (channel <= 7)
                     {
@@ -498,7 +541,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (motion.Tracks.TryGetValue(j, out Track[] tracks))
                         {
                             bones[j].localPosition = Position(Read(tracks, 5, f, rest.Position));
-                            bones[j].localRotation = Rotation(Read(tracks, 1, f, rest.Rotation));
+                            Vec rotation = Read(tracks, 1, f, rest.Rotation);
+                            bones[j].localRotation = Rotation(rotation);
+                            pose.SetSourceRotation(j, rotation);
                             Vec s = Read(tracks, 8, f, rest.Scale);
                             bones[j].localScale = new Vector3(s.X, s.Y, s.Z);
                         }
@@ -508,6 +553,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             // prefab pose; otherwise constraints are applied twice.
                             bones[j].localPosition = Position(rest.Position);
                             bones[j].localRotation = Rotation(rest.Rotation);
+                            pose.SetSourceRotation(j, rest.Rotation);
                             bones[j].localScale = new Vector3(rest.Scale.X, rest.Scale.Y, rest.Scale.Z);
                         }
                     }
