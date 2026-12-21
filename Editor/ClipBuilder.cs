@@ -395,6 +395,36 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
+        // The model's descriptor pose is not necessarily the rendered pose:
+        // its target controls must be evaluated before rigid/skinned parts are created.
+        internal void ResolveRestPose(Model model, Transform[] bones, out int changed,
+            out long ikAttempts, out long ikSolved, out long expressionAttempts, out long expressionSolved)
+        {
+            changed = 0;
+            ikAttempts = ikSolved = expressionAttempts = expressionSolved = 0;
+            if (!settings.resolveRestPose) return;
+            var positions = new Vector3[bones.Length];
+            var rotations = new Quaternion[bones.Length];
+            var scales = new Vector3[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+            {
+                positions[i] = bones[i].localPosition;
+                rotations[i] = bones[i].localRotation;
+                scales[i] = bones[i].localScale;
+            }
+            var ik = settings.bakeIKChains ? Chains(model) : new List<IKChain>();
+            var pose = new ReferencePose(model, bones, settings.mirrorX, settings.scale, ik, settings.bakeExpressions);
+            pose.Solve();
+            ikAttempts = ik.Count;
+            ikSolved = pose.Solved;
+            expressionAttempts = pose.ExpressionAttempts;
+            expressionSolved = pose.ExpressionSolved;
+            for (int i = 0; i < bones.Length; i++)
+                if ((bones[i].localPosition - positions[i]).sqrMagnitude > 1e-12f ||
+                    Quaternion.Angle(bones[i].localRotation, rotations[i]) > 0.001f ||
+                    (bones[i].localScale - scales[i]).sqrMagnitude > 1e-12f) changed++;
+        }
+
         private void BakeReferences(Transform root, Transform[] bones, Model model, Motion motion,
             int last, List<EditorCurveBinding> bindings, List<AnimationCurve> curves)
         {
@@ -447,9 +477,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         }
                         else
                         {
-                            bones[j].localPosition = savedPosition[j];
-                            bones[j].localRotation = savedRotation[j];
-                            bones[j].localScale = savedScale[j];
+                            // Reset to the source SRT, not the previously solved
+                            // prefab pose; otherwise constraints are applied twice.
+                            bones[j].localPosition = Position(rest.Position);
+                            bones[j].localRotation = Rotation(rest.Rotation);
+                            bones[j].localScale = new Vector3(rest.Scale.X, rest.Scale.Y, rest.Scale.Z);
                         }
                     }
                     pose.Solve();

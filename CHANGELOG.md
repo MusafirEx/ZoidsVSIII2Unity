@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.11 — 2026-12-21
+
+- Resolve the descriptor rest pose before creating rigid and skinned meshes. Keep the original hierarchy and inverse-bind data.
+- Reset each animation bake sample to original descriptor SRT instead of resolved prefab transforms to avoid double-solving.
+- Report rest IK/expression results and inverse-bind translation/basis residuals before and after solving.
+
 ## 0.1.0-preview.10 — 2026-12-21
 
 - Decode RObj expression descriptors and input references and bake deterministic bytecode into rotation, position and scale channels.

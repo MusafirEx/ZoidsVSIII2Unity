@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(6, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(7, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -15,6 +15,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool flipV = true;
         public bool reverseWinding = true;
         public bool importGeometry = true;
+        [Tooltip("Resolve the original target, IK and expression constraints before building the prefab and its meshes.")]
+        public bool resolveRestPose = true;
         public bool importTextures = true;
         public Shader shaderOverride;
         public bool importAnimations = true;

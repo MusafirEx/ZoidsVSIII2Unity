@@ -20,6 +20,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int jointReferences, activeJointReferences, ikJoints, ikChains, ikCoveredJoints, referenceBakeSkipped, unsupportedReferences;
             public long ikFrameAttempts, ikFrameSolved, expressionAttempts, expressionSolved;
             public int expressionReferences, decodedExpressions;
+            public bool resolveRestPose;
+            public int restPoseChangedJoints, inverseBindSamples;
+            public long restPoseIKAttempts, restPoseIKSolved, restPoseExpressionAttempts, restPoseExpressionSolved;
+            public float rawBindMaxDistance, solvedBindMaxDistance, rawBindMaxBasisError, solvedBindMaxBasisError;
+            public string[] bindDiagnostics;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -29,6 +34,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly HsdArchive archive;
         private readonly Report report = new Report();
         private readonly List<string> referenceDetails = new List<string>();
+        private readonly List<string> bindDiagnostics = new List<string>();
         private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
         private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
         private readonly ClipBuilder clips;
@@ -46,6 +52,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal void Create(string name, bool paired, string bankPath, bool bankAvailable)
         {
             report.layout = archive.Layout;
+            report.resolveRestPose = options.resolveRestPose;
             report.paired = paired;
             report.bankPath = bankPath;
             report.bankAvailable = bankAvailable;
@@ -67,6 +74,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 archive.Warn("The archive produced a skeleton without renderable triangles.");
             if (report.animations > 0) root.AddComponent<Animator>();
             report.referenceDetails = referenceDetails.ToArray();
+            report.bindDiagnostics = bindDiagnostics.ToArray();
+            if (report.restPoseIKAttempts > report.restPoseIKSolved || report.restPoseExpressionAttempts > report.restPoseExpressionSolved)
+                archive.Warn("Some rest pose constraints could not be evaluated.");
             report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
             report.ikFrameAttempts = clips.IKFrameAttempts;
             report.ikFrameSolved = clips.IKFrameSolved;
@@ -129,6 +139,35 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 t.localRotation = clips.Rotation(joint.Rotation);
                 t.localScale = Vector(joint.Scale);
             }
+            // Check inverse-bind residuals before and after the rest solve. This
+            // is a diagnostic, not an assumption that the archive's default pose
+            // must be identical to its skin bind pose.
+            var bindingJoints = new HashSet<int>();
+            foreach (var part in model.Parts)
+                if (part.Envelope)
+                    foreach (var slot in part.Palette)
+                        foreach (var influence in slot)
+                            if (model.Joints[influence.Joint].InverseBind != null) bindingJoints.Add(influence.Joint);
+            var rawBind = new Dictionary<int, Vector2>();
+            foreach (int j in bindingJoints) rawBind[j] = BindResidual(model.Joints[j], bones[j], holder);
+            clips.ResolveRestPose(model, bones, out int changed, out long ikAttempts, out long ikSolved,
+                out long expAttempts, out long expSolved);
+            report.restPoseChangedJoints += changed;
+            report.restPoseIKAttempts += ikAttempts;
+            report.restPoseIKSolved += ikSolved;
+            report.restPoseExpressionAttempts += expAttempts;
+            report.restPoseExpressionSolved += expSolved;
+            foreach (int j in bindingJoints)
+            {
+                Vector2 raw = rawBind[j], solved = BindResidual(model.Joints[j], bones[j], holder);
+                report.inverseBindSamples++;
+                report.rawBindMaxDistance = Mathf.Max(report.rawBindMaxDistance, raw.x);
+                report.solvedBindMaxDistance = Mathf.Max(report.solvedBindMaxDistance, solved.x);
+                report.rawBindMaxBasisError = Mathf.Max(report.rawBindMaxBasisError, raw.y);
+                report.solvedBindMaxBasisError = Mathf.Max(report.solvedBindMaxBasisError, solved.y);
+                if (bindDiagnostics.Count < 128)
+                    bindDiagnostics.Add($"{label}/{model.Joints[j].Name}: distance {raw.x:G5} -> {solved.x:G5}; basis {raw.y:G5} -> {solved.y:G5}");
+            }
             int partIndex = 0;
             foreach (var part in model.Parts)
             {
@@ -162,6 +201,17 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var bind = Matrix4x4.identity;
             for (int i = 0; i < 12; i++) bind[i / 4, i % 4] = joint.InverseBind[i];
             return conversion * bind * conversion.inverse;
+        }
+
+        private Vector2 BindResidual(Joint joint, Transform bone, Transform holder)
+        {
+            Matrix4x4 residual = holder.worldToLocalMatrix * bone.localToWorldMatrix * Bind(joint, bone, holder, true);
+            float distance = new Vector3(residual[0, 3], residual[1, 3], residual[2, 3]).magnitude / options.scale;
+            float basis = 0;
+            for (int row = 0; row < 3; row++)
+                for (int column = 0; column < 3; column++)
+                    basis = Mathf.Max(basis, Mathf.Abs(residual[row, column] - (row == column ? 1 : 0)));
+            return new Vector2(distance, basis);
         }
 
         private static BoneWeight Weight(Influence[] slot, Dictionary<int, int> indices)

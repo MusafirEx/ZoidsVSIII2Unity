@@ -47,6 +47,7 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
                 var control = clone.transform.Find("Model_00/joint_0000/mtp_0_joint");
                 var driven = clone.transform.Find("Model_00/joint_0000/joint_0002");
                 Assert.That(driven, Is.Not.Null);
+                Assert.That(driven.position.x, Is.EqualTo(control.position.x).Within(.001f), "Resolved prefab pose");
                 clip.SampleAnimation(clone, .05f);
                 Assert.That(driven.position.x, Is.EqualTo(control.position.x).Within(.001f));
                 Assert.That(driven.position.x, Is.EqualTo(-5f).Within(.001f));
@@ -68,6 +69,9 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
                 var first = clone.transform.Find("Model_00/joint_0000/joint_0002");
                 var second = first.Find("joint_0003");
                 var end = second.Find("joint_0004");
+                Assert.That(Vector3.Distance(end.position, control.position), Is.LessThan(.001f), "Rest IK target");
+                Assert.That(Vector3.Distance(first.position, second.position), Is.EqualTo(3).Within(.001f));
+                Assert.That(Vector3.Distance(second.position, end.position), Is.EqualTo(4).Within(.001f));
                 clip.SampleAnimation(clone, .05f);
                 Assert.That(Vector3.Distance(end.position, control.position), Is.LessThan(.001f));
                 Assert.That(Vector3.Distance(first.position, second.position), Is.EqualTo(3).Within(.001f));
@@ -89,6 +93,7 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             try
             {
                 var driven = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                Assert.That(driven.localScale.x, Is.EqualTo(4).Within(.001f), "Rest expression");
                 clip.SampleAnimation(clone, .05f);
                 Assert.That(driven.localScale.x, Is.EqualTo(10).Within(.001f));
             }
