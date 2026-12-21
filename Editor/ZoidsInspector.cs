@@ -380,6 +380,19 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private void PrmView()
         {
             EditorGUILayout.LabelField("Control Parameters", EditorStyles.boldLabel);
+            if (!string.IsNullOrEmpty(prm.catalogPath))
+            {
+                EditorGUILayout.LabelField("Zoids ID", prm.idpId.ToString("D3"));
+                EditorGUILayout.LabelField("Zoids name", string.IsNullOrEmpty(prm.catalogName) ? "Unresolved" : prm.catalogName);
+                EditorGUILayout.LabelField("Model code", string.IsNullOrEmpty(prm.catalogModel) ? "Unresolved" : prm.catalogModel);
+                EditorGUILayout.LabelField("Catalog", prm.catalogPath, EditorStyles.wordWrappedLabel);
+                EditorGUILayout.HelpBox(prm.catalogStatus ?? "Catalog unavailable", MessageType.Info);
+                if (!string.IsNullOrEmpty(prm.catalogModelPath))
+                {
+                    var model = AssetDatabase.LoadMainAssetAtPath(prm.catalogModelPath);
+                    if (model) ReadOnlyObject("Model asset", model, typeof(Object));
+                }
+            }
             EditorGUILayout.LabelField("Layout", prm.layout);
             EditorGUILayout.LabelField("Size", $"{prm.byteLength} bytes (0x{prm.byteLength:X})");
             EditorGUILayout.LabelField("VS III extended fields", prm.hasVs3Extension ? "Present by size" : "Not present");
@@ -387,6 +400,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (GUILayout.Button("Audit PRM"))
             {
                 var audit = new System.Text.StringBuilder($"Zoids PRM audit: {((ZoidsImporter)target).assetPath}\n{prm.layout}; {prm.byteLength} bytes; {prm.orderEvidence}\n");
+                if (!string.IsNullOrEmpty(prm.catalogPath))
+                    audit.AppendLine($"IDP ID {prm.idpId:D3}; name={prm.catalogName}; model={prm.catalogModel}; table={prm.catalogPath}; {prm.catalogStatus}");
                 foreach (var word in prm.words ?? System.Array.Empty<PrmWord>())
                     if (word.group != "Raw / unknown")
                         audit.AppendLine($"0x{word.offset:X3} {word.name}: {(string.IsNullOrEmpty(word.floatText) ? word.integer.ToString() : word.floatText)} ({word.hex})");

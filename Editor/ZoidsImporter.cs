@@ -71,15 +71,35 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 {
                     case ".prm":
                         SourceOrder order = sourceOrder;
-                        string evidence = order == SourceOrder.Auto ? "No verified sibling model; choose Source Order." : "Explicit Source Order";
-                        if (order == SourceOrder.Auto)
+                        string evidence = order == SourceOrder.Auto ? "No verified model; choose Source Order." : "Explicit Source Order";
+                        string modelPath = Path.ChangeExtension(ctx.assetPath, ".dat");
+                        string catalogPath = null, catalogName = null, catalogModel = null, catalogStatus = null;
+                        bool idp = PrmCatalog.TryId(ctx.assetPath, out int id);
+                        if (idp)
                         {
-                            string sibling = Path.ChangeExtension(ctx.assetPath, ".dat");
-                            ctx.DependsOnSourceAsset(sibling);
-                            order = PrmParameters.ModelOrder(sibling);
-                            if (order != SourceOrder.Auto) evidence = "Inferred from sibling " + sibling;
+                            catalogPath = PrmCatalog.CatalogPath(ctx.assetPath);
+                            ctx.DependsOnSourceAsset(catalogPath);
+                            modelPath = null;
+                            if (PrmCatalog.TryRead(catalogPath, id, out catalogName, out catalogModel, out catalogStatus))
+                                modelPath = PrmCatalog.ModelPath(ctx.assetPath, catalogModel);
                         }
-                        AddText(ctx, name, PrmParameters.Read(bytes, order, evidence));
+                        if (order == SourceOrder.Auto && !string.IsNullOrEmpty(modelPath))
+                        {
+                            ctx.DependsOnSourceAsset(modelPath);
+                            order = PrmParameters.ModelOrder(modelPath);
+                            if (order != SourceOrder.Auto) evidence = "Inferred from " + modelPath;
+                        }
+                        var parameterData = PrmParameters.Read(bytes, order, evidence);
+                        if (idp)
+                        {
+                            parameterData.idpId = id;
+                            parameterData.catalogPath = catalogPath;
+                            parameterData.catalogName = catalogName;
+                            parameterData.catalogModel = catalogModel;
+                            parameterData.catalogModelPath = modelPath;
+                            parameterData.catalogStatus = catalogStatus;
+                        }
+                        AddText(ctx, name, parameterData);
                         return;
                     case ".sc":
                     case ".zvssc":

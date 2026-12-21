@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.17 — 2026-12-21
+
+- Resolve IDP PRM IDs against the user's local etc/n_Zoid.dat catalog (record stride 0x7FC). Display English name, model code and model asset reference; no roster is bundled.
+- Infer IDP byte order from the mapped model DAT when available, and automatically assign IDP files only with validated catalog/model evidence. Explicit source order remains available.
+- Report catalog lookup status and add a synthetic catalog/index mapping test.
+
 ## 0.1.0-preview.16 — 2026-12-21
 
 - Add read-only native PRM control-parameter inspection, grouped by movement, ground modes, actions, camera mounts, and VS III extension fields.

@@ -11,7 +11,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
 {
     internal sealed class DatAutoImporter : AssetPostprocessor
     {
-        private const string ScanKey = "MusafirEx.ZoidsVSIII2Unity.DatAutoImporter.ScanV2";
+        private const string ScanKey = "MusafirEx.ZoidsVSIII2Unity.DatAutoImporter.ScanV3";
         private static readonly Queue<string> pending = new Queue<string>();
         private static readonly HashSet<string> queued = new HashSet<string>(StringComparer.Ordinal);
         private static bool scheduled;
@@ -42,7 +42,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         private static bool IsPrmCandidate(string path) => path.StartsWith("Assets/", StringComparison.Ordinal) &&
             Path.GetExtension(path).Equals(".prm", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "zoid", StringComparison.OrdinalIgnoreCase);
+            (string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "zoid", StringComparison.OrdinalIgnoreCase) ||
+                PrmCatalog.TryId(path, out _));
 
         private static void Enqueue(string path)
         {
@@ -105,8 +106,14 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 if (prm)
                 {
-                    if (!PrmParameters.IsSizeSupported(new FileInfo(path).Length) ||
-                        PrmParameters.ModelOrder(Path.ChangeExtension(path, ".dat")) == SourceOrder.Auto) return false;
+                    if (!PrmParameters.IsSizeSupported(new FileInfo(path).Length)) return false;
+                    string modelPath = Path.ChangeExtension(path, ".dat");
+                    if (PrmCatalog.TryId(path, out int id))
+                    {
+                        if (!PrmCatalog.TryRead(PrmCatalog.CatalogPath(path), id, out _, out string code, out _)) return false;
+                        modelPath = PrmCatalog.ModelPath(path, code);
+                    }
+                    if (string.IsNullOrEmpty(modelPath) || PrmParameters.ModelOrder(modelPath) == SourceOrder.Auto) return false;
                 }
                 else
                 {

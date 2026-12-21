@@ -387,6 +387,35 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void IdpUsesCatalogRecordIndexAndMatchingModel()
+        {
+            string etc = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(folder, "etc"));
+            string zoid = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(folder, "zoid"));
+            string idp = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(zoid, "IDP"));
+            var catalog = new byte[PrmCatalog.RecordSize * 2];
+            var name = System.Text.Encoding.ASCII.GetBytes("SYNTHETIC TEST");
+            var code = System.Text.Encoding.ASCII.GetBytes("sample");
+            Array.Copy(name, 0, catalog, PrmCatalog.RecordSize + 0x1F, name.Length);
+            Array.Copy(code, 0, catalog, PrmCatalog.RecordSize + 0x48, code.Length);
+            File.WriteAllBytes(etc + "/n_zoid.dat", catalog);
+            File.WriteAllBytes(zoid + "/sample.dat", Convert.FromBase64String(Synthetic.ZoidsPC));
+            string path = idp + "/zoid_001.prm";
+            File.WriteAllBytes(path, new byte[0x750]);
+            AssetDatabase.ImportAsset(etc + "/n_zoid.dat", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(zoid + "/sample.dat", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            DatAutoImporter.TryAssign(path);
+            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+            Assert.That(asset, Is.Not.Null);
+            var data = JsonUtility.FromJson<PrmParameters>(asset.text);
+            Assert.That(data.idpId, Is.EqualTo(1));
+            Assert.That(data.catalogName, Is.EqualTo("SYNTHETIC TEST"));
+            Assert.That(data.catalogModel, Is.EqualTo("sample"));
+            Assert.That(data.catalogModelPath, Is.EqualTo(zoid + "/sample.dat"));
+            Assert.That(data.layout, Is.EqualTo("ZoidsPC"));
+        }
+
+        [Test]
         public void ImportsRecordAssets()
         {
             var voice = new byte[] { 0,0,0,1, 0,0,0,8, 1,2,0,29, 1,2,3,255 };

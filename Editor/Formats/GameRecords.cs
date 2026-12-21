@@ -6,6 +6,100 @@ namespace MusafirEx.ZoidsVSIII2Unity
 {
     public enum SourceOrder { Auto, GameCube, ZoidsPC }
 
+    // Resolve IDP filenames against the user's own local catalog. The record
+    // index is the ID; no roster names or game data are bundled in the package.
+    internal static class PrmCatalog
+    {
+        internal const int RecordSize = 0x7FC;
+        internal static bool TryId(string path, out int id)
+        {
+            id = -1;
+            string parent = Path.GetDirectoryName(path);
+            string folder = Path.GetFileName(parent);
+            string zoid = Path.GetFileName(Path.GetDirectoryName(parent));
+            string stem = Path.GetFileNameWithoutExtension(path);
+            if (!string.Equals(folder, "idp", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(zoid, "zoid", StringComparison.OrdinalIgnoreCase) ||
+                !stem.StartsWith("zoid_", StringComparison.OrdinalIgnoreCase)) return false;
+            string digits = stem.Substring(5);
+            return digits.Length >= 3 && digits.Length <= 5 &&
+                int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out id);
+        }
+
+        internal static string CatalogPath(string prmPath)
+        {
+            string zoidDir = Path.GetDirectoryName(Path.GetDirectoryName(prmPath));
+            string root = Path.GetDirectoryName(zoidDir);
+            string etc = ExistingChild(root, "etc", true);
+            return ExistingChild(etc, "n_Zoid.dat", false).Replace('\\', '/');
+        }
+
+        internal static string ModelPath(string prmPath, string code)
+        {
+            if (string.IsNullOrEmpty(code)) return null;
+            foreach (char c in code)
+                if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+                    !(c >= '0' && c <= '9') && c != '_' && c != '-') return null;
+            return ExistingChild(Path.GetDirectoryName(Path.GetDirectoryName(prmPath)), code + ".dat", false).Replace('\\', '/');
+        }
+
+        private static string ExistingChild(string parent, string name, bool directory)
+        {
+            string fallback = Path.Combine(parent, name);
+            try
+            {
+                if (!Directory.Exists(parent)) return fallback;
+                var candidates = directory ? Directory.EnumerateDirectories(parent) : Directory.EnumerateFiles(parent);
+                foreach (string path in candidates)
+                    if (string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase)) return path;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return fallback;
+        }
+
+        private static string FixedAscii(byte[] bytes, int offset, int length)
+        {
+            int end = offset;
+            while (end < offset + length && bytes[end] != 0) end++;
+            return System.Text.Encoding.ASCII.GetString(bytes, offset, end - offset).Trim();
+        }
+
+        internal static void ReadRecord(byte[] record, out string english, out string model)
+        {
+            Require(record.Length == RecordSize, "Invalid Zoid catalog record size.");
+            english = FixedAscii(record, 0x1F, 0x15);
+            model = FixedAscii(record, 0x48, 8);
+        }
+
+        internal static bool TryRead(string catalogPath, int id, out string english, out string model, out string status)
+        {
+            english = model = "";
+            status = "Catalog not found";
+            try
+            {
+                if (!File.Exists(catalogPath)) return false;
+                using (var stream = File.OpenRead(catalogPath))
+                using (var reader = new BinaryReader(stream))
+                {
+                    if (stream.Length <= 0 || stream.Length > BinaryData.MaxFileBytes ||
+                        stream.Length % RecordSize != 0)
+                    { status = "Unsupported catalog size/layout"; return false; }
+                    if (id < 0 || id >= stream.Length / RecordSize)
+                    { status = "ID outside catalog"; return false; }
+                    stream.Seek((long)id * RecordSize, SeekOrigin.Begin);
+                    byte[] record = reader.ReadBytes(RecordSize);
+                    if (record.Length != RecordSize) { status = "Truncated catalog record"; return false; }
+                    ReadRecord(record, out english, out model);
+                    status = string.IsNullOrEmpty(english) && string.IsNullOrEmpty(model) ? "Empty catalog entry" : "Matched local catalog record";
+                    return true;
+                }
+            }
+            catch (IOException ex) { status = "Catalog read failed: " + ex.Message; return false; }
+            catch (UnauthorizedAccessException ex) { status = "Catalog read failed: " + ex.Message; return false; }
+        }
+    }
+
     // Headerless control-parameter records. Offsets describe the binary schema;
     // unknown words are retained as raw values rather than assigning invented meaning.
     [Serializable]
@@ -19,6 +113,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
     internal sealed class PrmParameters
     {
         public string layout, orderEvidence, rawHex;
+        public int idpId = -1;
+        public string catalogPath, catalogName, catalogModel, catalogModelPath, catalogStatus;
         public int byteLength;
         public bool decoded, hasVs3Extension;
         public PrmWord[] words;
