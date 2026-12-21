@@ -168,6 +168,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 var instance = preview.InstantiatePrefabInScene(root);
                 var animator = instance.GetComponent<Animator>();
                 if (animator) animator.enabled = false;
+                AppendRestGeometry(summary, instance);
                 using var playback = new PlaybackAudit(instance);
                 foreach (var clip in clips)
                 {
@@ -196,6 +197,49 @@ namespace MusafirEx.ZoidsVSIII2Unity
             summary.Append(details);
             if (missing > 0 || empty > 0 || invalid > 0) Debug.LogWarning(summary.ToString(), root);
             else Debug.Log(summary.ToString(), root);
+        }
+
+        // Use actual vertices, not the serialized bounds, to diagnose the rest
+        // shape. Disabled collision/LOD proxies are reported separately.
+        private static void AppendRestGeometry(System.Text.StringBuilder summary, GameObject instance)
+        {
+            summary.AppendLine("Rest geometry (actual vertices, model-root coordinates):");
+            int count = 0;
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                if (count >= 128) break;
+                var skin = renderer as SkinnedMeshRenderer;
+                Mesh source = skin ? skin.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                if (!source || !source.isReadable || source.vertexCount == 0) continue;
+                Mesh baked = null;
+                try
+                {
+                    Mesh actual = source;
+                    if (skin)
+                    {
+                        baked = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                        skin.BakeMesh(baked, false);
+                        actual = baked;
+                    }
+                    var matrix = instance.transform.worldToLocalMatrix * renderer.transform.localToWorldMatrix;
+                    var vertices = actual.vertices;
+                    var bounds = new Bounds();
+                    bool hasBounds = false;
+                    int invalid = 0;
+                    foreach (Vector3 vertex in vertices)
+                    {
+                        Vector3 point = matrix.MultiplyPoint3x4(vertex);
+                        if (float.IsNaN(point.x) || float.IsInfinity(point.x) ||
+                            float.IsNaN(point.y) || float.IsInfinity(point.y) ||
+                            float.IsNaN(point.z) || float.IsInfinity(point.z)) invalid++;
+                        else if (!hasBounds) { bounds = new Bounds(point, Vector3.zero); hasBounds = true; }
+                        else bounds.Encapsulate(point);
+                    }
+                    summary.AppendLine($"  {renderer.name}: {(skin ? "skinned/BakeMesh" : "rigid")}, enabled={renderer.enabled}, vertices={vertices.Length}, center={bounds.center.ToString("F4")}, size={bounds.size.ToString("F4")}, invalid={invalid}");
+                    count++;
+                }
+                finally { if (baked) UnityEngine.Object.DestroyImmediate(baked); }
+            }
         }
 
         [MenuItem(Menu + "Export Selected Clips", false, 30)]

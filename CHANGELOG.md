@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-preview.12 — 2026-12-21
+
+- Apply the HSD envelope model-node matrix to single- and multi-influence vertices when the mesh owner is not a skeleton root. Keep the original inverse bind and animation hierarchy.
+- Add Envelope Space modes: HSD Model Node (default), Legacy (preview.11), and All Bind Space (diagnostic). Missing or invalid skeleton metadata falls back to legacy.
+- Audit mesh owner flags, palette types, owner-space offsets, and actual rest geometry from BakeMesh rather than relying on stored bounds.
+- Owner-space matrices are evaluated at resolved rest time; animated owner-relative matrix changes are not yet represented dynamically.
+
 ## 0.1.0-preview.11 — 2026-12-21
 
 - Resolve the descriptor rest pose before creating rigid and skinned meshes. Keep the original hierarchy and inverse-bind data.

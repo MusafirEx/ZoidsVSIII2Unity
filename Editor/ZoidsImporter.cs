@@ -5,7 +5,9 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(7, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    public enum EnvelopeSpaceMode { HsdModelNode, Legacy, AllBindSpace }
+
+    [ScriptedImporter(8, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -15,6 +17,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool flipV = true;
         public bool reverseWinding = true;
         public bool importGeometry = true;
+        [Tooltip("HSD Model Node applies the envelope owner-to-skeleton matrix. Legacy reproduces preview.11; All Bind Space is a diagnostic override for archives whose single-weight vertices are already in bind coordinates.")]
+        public EnvelopeSpaceMode envelopeSpace = EnvelopeSpaceMode.HsdModelNode;
         [Tooltip("Resolve the original target, IK and expression constraints before building the prefab and its meshes.")]
         public bool resolveRestPose = true;
         public bool importTextures = true;

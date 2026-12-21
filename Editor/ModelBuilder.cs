@@ -25,6 +25,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public long restPoseIKAttempts, restPoseIKSolved, restPoseExpressionAttempts, restPoseExpressionSolved;
             public float rawBindMaxDistance, solvedBindMaxDistance, rawBindMaxBasisError, solvedBindMaxBasisError;
             public string[] bindDiagnostics;
+            public string envelopeSpace;
+            public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts;
+            public string[] geometryDiagnostics;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -35,6 +38,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly Report report = new Report();
         private readonly List<string> referenceDetails = new List<string>();
         private readonly List<string> bindDiagnostics = new List<string>();
+        private readonly List<string> geometryDiagnostics = new List<string>();
         private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
         private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
         private readonly ClipBuilder clips;
@@ -75,6 +79,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (report.animations > 0) root.AddComponent<Animator>();
             report.referenceDetails = referenceDetails.ToArray();
             report.bindDiagnostics = bindDiagnostics.ToArray();
+            report.envelopeSpace = options.envelopeSpace.ToString();
+            report.geometryDiagnostics = geometryDiagnostics.ToArray();
             if (report.restPoseIKAttempts > report.restPoseIKSolved || report.restPoseExpressionAttempts > report.restPoseExpressionSolved)
                 archive.Warn("Some rest pose constraints could not be evaluated.");
             report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
@@ -214,6 +220,82 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return new Vector2(distance, basis);
         }
 
+        // HSD envelope renderers have two coordinate conventions. An envelope
+        // on a skeleton root uses joint-local coordinates for a full-weight
+        // slot. Other owners supply a right-side model-node matrix to *every*
+        // slot, including full-weight slots. Preserve the original bind data
+        // and convert the vertex instead of changing the animation hierarchy.
+        // The right-side matrix is evaluated in resolved rest pose. A changing
+        // owner-to-skeleton relation during playback is not yet baked dynamically.
+        private bool TryEnvelopeOwnerSpace(Model model, Part part, Transform holder,
+            Transform[] bones, out Matrix4x4 right, out string diagnostic)
+        {
+            right = Matrix4x4.identity;
+            diagnostic = "not an envelope";
+            if (!part.Envelope) return false;
+            if (options.envelopeSpace != EnvelopeSpaceMode.HsdModelNode)
+            {
+                diagnostic = options.envelopeSpace.ToString();
+                return false;
+            }
+            const uint skeleton = 1, skeletonRoot = 2;
+            int owner = part.Owner;
+            if ((model.Joints[owner].Flags & skeletonRoot) != 0)
+            {
+                report.envelopeRootParts++;
+                diagnostic = "skeleton root (joint-local full-weight)";
+                return false;
+            }
+            int ancestor = owner;
+            while (ancestor >= 0 && (model.Joints[ancestor].Flags & (skeleton | skeletonRoot)) == 0)
+                ancestor = model.Joints[ancestor].Parent;
+            if (ancestor < 0)
+            {
+                report.envelopeFallbackParts++;
+                diagnostic = "no skeleton ancestor; legacy";
+                return false;
+            }
+            Joint anchor = model.Joints[ancestor];
+            Matrix4x4 ownerMatrix = holder.worldToLocalMatrix * bones[owner].localToWorldMatrix;
+            Matrix4x4 ancestorMatrix = holder.worldToLocalMatrix * bones[ancestor].localToWorldMatrix;
+            if (ancestor == owner)
+            {
+                if (anchor.InverseBind == null)
+                {
+                    report.envelopeFallbackParts++;
+                    diagnostic = "skeleton owner missing inverse bind; legacy";
+                    return false;
+                }
+                right = Bind(anchor, bones[ancestor], holder, true).inverse;
+            }
+            else
+            {
+                if ((anchor.Flags & skeletonRoot) == 0)
+                {
+                    if (anchor.InverseBind == null)
+                    {
+                        report.envelopeFallbackParts++;
+                        diagnostic = "skeleton ancestor missing inverse bind; legacy";
+                        return false;
+                    }
+                    ancestorMatrix *= Bind(anchor, bones[ancestor], holder, true);
+                }
+                right = ancestorMatrix.inverse * ownerMatrix;
+            }
+            float determinant = right.determinant;
+            if (float.IsNaN(determinant) || float.IsInfinity(determinant) || Mathf.Abs(determinant) < 1e-12f)
+            {
+                report.envelopeFallbackParts++;
+                right = Matrix4x4.identity;
+                diagnostic = "invalid owner-space matrix; legacy";
+                return false;
+            }
+            report.envelopeOwnerSpaceParts++;
+            Vector3 offset = new Vector3(right[0, 3], right[1, 3], right[2, 3]);
+            diagnostic = $"owner-space via {anchor.Name}, right offset={offset.ToString("F4")}, det={determinant:G5}";
+            return true;
+        }
+
         private static BoneWeight Weight(Influence[] slot, Dictionary<int, int> indices)
         {
             var w = new BoneWeight { boneIndex0 = indices[slot[0].Joint], weight0 = slot[0].Weight };
@@ -237,6 +319,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var toBindSpace = new Matrix4x4[part.Palette.Count];
             var toNormalSpace = new Matrix4x4[part.Palette.Count];
             var boneWeights = new BoneWeight[part.Palette.Count];
+            bool ownerSpace = TryEnvelopeOwnerSpace(model, part, holder, bones, out Matrix4x4 right, out string spaceDiagnostic);
+            bool allBindSpace = part.Envelope && options.envelopeSpace == EnvelopeSpaceMode.AllBindSpace;
+            int singleSlots = 0, blendedSlots = 0;
             if (skin)
             {
                 for (int slot = 0; slot < part.Palette.Count; slot++)
@@ -250,11 +335,15 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         references.Add(bones[j]);
                         binds.Add(Bind(model.Joints[j], bones[j], holder, part.Envelope));
                     }
-                    // GX stores single-influence coordinates relative to that joint. Blended
-                    // envelope vertices already share the model's bind coordinate system.
                     Matrix4x4 bind = binds[indices[influences[0].Joint]];
-                    toBindSpace[slot] = influences.Length == 1 ? bind.inverse : Matrix4x4.identity;
-                    toNormalSpace[slot] = influences.Length == 1 ? bind.transpose : Matrix4x4.identity;
+                    if (influences.Length == 1) singleSlots++; else blendedSlots++;
+                    // For owner-space envelopes even a full-weight slot uses the
+                    // archived inverse bind; the model-node transform belongs on
+                    // the right of it. Root envelopes retain the joint-local path.
+                    Matrix4x4 vertexMatrix = ownerSpace ? right :
+                        (!allBindSpace && influences.Length == 1 ? bind.inverse : Matrix4x4.identity);
+                    toBindSpace[slot] = vertexMatrix;
+                    toNormalSpace[slot] = vertexMatrix.inverse.transpose;
                     boneWeights[slot] = Weight(influences, indices);
                 }
             }
@@ -310,6 +399,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 renderer = go.AddComponent<MeshRenderer>();
             }
             renderer.enabled = (model.Joints[part.Owner].Flags & 0x10) == 0;
+            if (geometryDiagnostics.Count < 128)
+            {
+                Joint owner = model.Joints[part.Owner];
+                geometryDiagnostics.Add($"{id}: {(skin ? "skinned" : "rigid")}, owner={owner.Name} flags=0x{owner.Flags:X8}, enabled={renderer.enabled}, vertices={n}, singleSlots={singleSlots}, blendedSlots={blendedSlots}, {spaceDiagnostic}, meshBoundsCenter={mesh.bounds.center.ToString("F4")}, meshBoundsSize={mesh.bounds.size.ToString("F4")}");
+            }
             renderer.sharedMaterial = GetMaterial(part.Material);
             ctx.AddObjectToAsset(id, mesh);
             report.meshes++;
