@@ -11,7 +11,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
 {
     internal sealed class DatAutoImporter : AssetPostprocessor
     {
-        private const string ScanKey = "MusafirEx.ZoidsVSIII2Unity.DatAutoImporter.ScanV1";
+        private const string ScanKey = "MusafirEx.ZoidsVSIII2Unity.DatAutoImporter.ScanV2";
         private static readonly Queue<string> pending = new Queue<string>();
         private static readonly HashSet<string> queued = new HashSet<string>(StringComparer.Ordinal);
         private static bool scheduled;
@@ -40,9 +40,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
             string.Equals(Path.GetExtension(path), ".dat", StringComparison.OrdinalIgnoreCase) &&
             !Path.GetFileNameWithoutExtension(path).EndsWith("_b", StringComparison.OrdinalIgnoreCase);
 
+        private static bool IsPrmCandidate(string path) => path.StartsWith("Assets/", StringComparison.Ordinal) &&
+            Path.GetExtension(path).Equals(".prm", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "zoid", StringComparison.OrdinalIgnoreCase);
+
         private static void Enqueue(string path)
         {
-            if (!IsModelCandidate(path) || !queued.Add(path)) return;
+            if ((!IsModelCandidate(path) && !IsPrmCandidate(path)) || !queued.Add(path)) return;
             pending.Enqueue(path);
             Schedule();
         }
@@ -88,7 +92,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         internal static bool TryAssign(string path)
         {
-            if (!IsModelCandidate(path) || !File.Exists(path)) return false;
+            bool prm = IsPrmCandidate(path);
+            if ((!IsModelCandidate(path) && !prm) || !File.Exists(path)) return false;
             var importer = AssetImporter.GetAtPath(path);
             if (importer == null || AssetDatabase.GetImporterOverride(path) != null) return false;
 
@@ -98,6 +103,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
             try
             {
+                if (prm)
+                {
+                    if (!PrmParameters.IsSizeSupported(new FileInfo(path).Length) ||
+                        PrmParameters.ModelOrder(Path.ChangeExtension(path, ".dat")) == SourceOrder.Auto) return false;
+                }
+                else
+                {
                 // Check the size field before reading the entire file.
                 using (var stream = File.OpenRead(path))
                 using (var reader = new BinaryReader(stream))
@@ -113,6 +125,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
                 var archive = new HsdArchive(BinaryData.Load(path));
                 if (!archive.Models.Exists(model => model.Root >= 0)) return false;
+                }
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {

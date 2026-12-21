@@ -14,10 +14,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public Material material;
     }
 
-    [ScriptedImporter(10, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(10, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg", "prm" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
-        [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
+        [Tooltip("For voice scripts, missions and PRM parameters. HSD archives contain their own layout information.")]
         public SourceOrder sourceOrder;
         [Min(0.000001f)] public float scale = 1;
         public bool mirrorX = true;
@@ -69,6 +69,18 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 byte[] bytes = BinaryData.Load(ctx.assetPath);
                 switch (Path.GetExtension(ctx.assetPath).ToLowerInvariant())
                 {
+                    case ".prm":
+                        SourceOrder order = sourceOrder;
+                        string evidence = order == SourceOrder.Auto ? "No verified sibling model; choose Source Order." : "Explicit Source Order";
+                        if (order == SourceOrder.Auto)
+                        {
+                            string sibling = Path.ChangeExtension(ctx.assetPath, ".dat");
+                            ctx.DependsOnSourceAsset(sibling);
+                            order = PrmParameters.ModelOrder(sibling);
+                            if (order != SourceOrder.Auto) evidence = "Inferred from sibling " + sibling;
+                        }
+                        AddText(ctx, name, PrmParameters.Read(bytes, order, evidence));
+                        return;
                     case ".sc":
                     case ".zvssc":
                         AddText(ctx, name, VoiceScripts.Read(bytes, sourceOrder));

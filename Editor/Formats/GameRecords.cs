@@ -6,6 +6,128 @@ namespace MusafirEx.ZoidsVSIII2Unity
 {
     public enum SourceOrder { Auto, GameCube, ZoidsPC }
 
+    // Headerless control-parameter records. Offsets describe the binary schema;
+    // unknown words are retained as raw values rather than assigning invented meaning.
+    [Serializable]
+    internal sealed class PrmWord
+    {
+        public int offset, integer;
+        public string name, group, hex, floatText;
+    }
+
+    [Serializable]
+    internal sealed class PrmParameters
+    {
+        public string layout, orderEvidence, rawHex;
+        public int byteLength;
+        public bool decoded, hasVs3Extension;
+        public PrmWord[] words;
+
+        internal static bool IsSizeSupported(long size) => size >= 0x310 && size <= 65536;
+
+        // PRM has no identifying header. A verified sibling model header is
+        // evidence of byte order, not a guarantee if files are mixed manually.
+        internal static SourceOrder ModelOrder(string path)
+        {
+            try
+            {
+                using (var stream = File.OpenRead(path))
+                using (var reader = new BinaryReader(stream))
+                {
+                    if (stream.Length < 32 || stream.Length > BinaryData.MaxFileBytes) return SourceOrder.Auto;
+                    byte[] header = reader.ReadBytes(32);
+                    if (header.Length != 32) return SourceOrder.Auto;
+                    var le = new BinaryData(header, true);
+                    bool pc = le.I32(24) == 0x4834365a;
+                    var b = pc ? le : new BinaryData(header, false);
+                    if (b.I32(0) != stream.Length || b.I32(4) <= 0 || b.I32(4) > stream.Length - 32)
+                        return SourceOrder.Auto;
+                    return pc ? SourceOrder.ZoidsPC : SourceOrder.GameCube;
+                }
+            }
+            catch (IOException) { return SourceOrder.Auto; }
+            catch (UnauthorizedAccessException) { return SourceOrder.Auto; }
+        }
+
+        private static readonly string[] Movement = {
+            "Max center roll", "Unknown 009C", "Unknown 00A0", "Unknown 00A4",
+            "Animation 6 rate", "Max reverse speed", "Animation 3 rate", "Animation 4 minimum speed",
+            "Animation 4 rate", "Base max speed", "Animation 5 rate", "Max steer",
+            "Max base yaw", "Max face yaw", "Step launch Y", "Acceleration", "Deceleration",
+            "Stick turn rate", "Sweep radius", "Max unsupported frames", "Unknown float 00E8",
+            "Unknown float 00EC", "Unknown float 00F0", "Unknown 00F4", "Unknown 00F8",
+            "Sweep joint index", "Unknown 0100"
+        };
+
+        private static void Describe(int offset, out string group, out string name)
+        {
+            group = "Raw / unknown"; name = $"Unknown 0x{offset:X4}";
+            if (offset < 0x58) { group = "Ground modes"; name = $"Ground mode {offset / 4}"; }
+            else if (offset >= 0x98 && offset <= 0x100)
+            { group = "Movement / animation"; name = Movement[(offset - 0x98) / 4]; }
+            else if (offset >= 0x140 && offset < 0x190)
+            { group = "Action parameters"; name = $"Unknown action {(offset - 0x140) / 4}"; }
+            else if (offset == 0x190) { group = "Action parameters"; name = "Attack chain length"; }
+            else if (offset >= 0x194 && offset < 0x2D4)
+            {
+                group = "Camera mounts";
+                int index = (offset - 0x194) / 16, field = (offset - 0x194) % 16 / 4;
+                name = $"Camera {index}: " + new[] { "Joint slot", "Angle", "Distance", "Height" }[field];
+            }
+            else
+            {
+                switch (offset)
+                {
+                    case 0x2E4: group = "Action parameters"; name = "Pull range offset"; break;
+                    case 0x2EC: group = "Action parameters"; name = "Damage 3 launch scale"; break;
+                    case 0x2F0: group = "Action parameters"; name = "Down input frames"; break;
+                    case 0x2F4: group = "Action parameters"; name = "Max down frames"; break;
+                    case 0x308: group = "Movement / animation"; name = "Detail distance"; break;
+                    case 0x310: group = "VS III extension"; name = "Stop slide deceleration factor"; break;
+                    case 0x314: group = "VS III extension"; name = "Step timer"; break;
+                    case 0x338: group = "VS III extension"; name = "Flight B speed increment"; break;
+                    case 0x33C: group = "VS III extension"; name = "Flight B deceleration"; break;
+                }
+            }
+        }
+
+        internal static PrmParameters Read(byte[] bytes, SourceOrder order, string evidence = "")
+        {
+            Require(IsSizeSupported(bytes.Length), "PRM size outside supported range (0x310–0x10000).");
+            var result = new PrmParameters
+            {
+                byteLength = bytes.Length,
+                hasVs3Extension = bytes.Length >= 0x340,
+                decoded = order != SourceOrder.Auto,
+                layout = order == SourceOrder.Auto ? "Byte order unresolved" : order.ToString(),
+                orderEvidence = evidence,
+                rawHex = BitConverter.ToString(bytes).Replace("-", ""),
+                words = Array.Empty<PrmWord>()
+            };
+            if (!result.decoded) return result;
+            var b = new BinaryData(bytes, order == SourceOrder.ZoidsPC);
+            var words = new System.Collections.Generic.List<PrmWord>();
+            // Converter swaps the first 0x310 bytes, plus four VS III words.
+            // Do not interpret the unswapped gaps or arbitrary trailing bytes.
+            for (int offset = 0; offset < 0x310; offset += 4)
+                Add(offset);
+            if (result.hasVs3Extension)
+                foreach (int offset in new[] { 0x310, 0x314, 0x338, 0x33C }) Add(offset);
+            result.words = words.ToArray();
+            return result;
+
+            void Add(int offset)
+            {
+                int value = b.I32(offset);
+                Describe(offset, out string group, out string name);
+                var word = new PrmWord { offset = offset, integer = value, group = group, name = name, hex = $"0x{unchecked((uint)value):X8}" };
+                if (offset >= 0xE8 && offset <= 0xF0)
+                    word.floatText = BitConverter.Int32BitsToSingle(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                words.Add(word);
+            }
+        }
+    }
+
     [Serializable]
     internal sealed class VoiceRule
     {

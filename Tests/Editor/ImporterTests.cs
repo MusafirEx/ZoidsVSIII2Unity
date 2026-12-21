@@ -340,6 +340,52 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             }
         }
 
+        [TestCase(SourceOrder.GameCube)]
+        [TestCase(SourceOrder.ZoidsPC)]
+        public void ReadsPrmWordsWithoutGuessingUnknownTail(SourceOrder order)
+        {
+            var bytes = new byte[0x350];
+            void Put(int offset, int value)
+            {
+                for (int i = 0; i < 4; i++)
+                    bytes[offset + i] = (byte)(value >> (8 * (order == SourceOrder.ZoidsPC ? i : 3 - i)));
+            }
+            Put(0xBC, 1234);
+            Put(0xE8, 0x3FC00000);
+            Put(0x194, 3);
+            Put(0x33C, -17);
+            bytes[0x320] = 0xAB;
+            var decoded = PrmParameters.Read(bytes, order);
+            Assert.That(decoded.words.Single(w => w.offset == 0xBC).integer, Is.EqualTo(1234));
+            Assert.That(decoded.words.Single(w => w.offset == 0xE8).floatText, Is.EqualTo("1.5"));
+            Assert.That(decoded.words.Single(w => w.offset == 0x194).integer, Is.EqualTo(3));
+            Assert.That(decoded.words.Single(w => w.offset == 0x33C).integer, Is.EqualTo(-17));
+            Assert.That(decoded.words.Any(w => w.offset == 0x320), Is.False);
+            Assert.That(decoded.rawHex.Substring(0x320 * 2, 2), Is.EqualTo("AB"));
+            Assert.That(PrmParameters.Read(bytes, SourceOrder.Auto).decoded, Is.False);
+            Assert.Throws<InvalidDataException>(() => PrmParameters.Read(new byte[16], order));
+        }
+
+        [Test]
+        public void PrmUsesSiblingOrderAndRetainsNativeExtension()
+        {
+            string guid = AssetDatabase.CreateFolder(folder, "zoid");
+            string path = AssetDatabase.GUIDToAssetPath(guid) + "/sample";
+            File.WriteAllBytes(path + ".dat", Convert.FromBase64String(Synthetic.ZoidsPC));
+            var bytes = new byte[0x340];
+            bytes[0xBC] = 0x34; bytes[0xBD] = 0x12;
+            File.WriteAllBytes(path + ".prm", bytes);
+            AssetDatabase.ImportAsset(path + ".dat", ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(path + ".prm", ImportAssetOptions.ForceSynchronousImport);
+            DatAutoImporter.TryAssign(path + ".prm");
+            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>(path + ".prm");
+            Assert.That(asset, Is.Not.Null);
+            var report = JsonUtility.FromJson<PrmParameters>(asset.text);
+            Assert.That(report.layout, Is.EqualTo("ZoidsPC"));
+            Assert.That(report.words.Single(w => w.offset == 0xBC).integer, Is.EqualTo(0x1234));
+            Assert.That(File.ReadAllBytes(path + ".prm"), Is.EqualTo(bytes));
+        }
+
         [Test]
         public void ImportsRecordAssets()
         {

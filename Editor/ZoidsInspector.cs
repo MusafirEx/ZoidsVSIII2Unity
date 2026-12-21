@@ -15,6 +15,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private TextAsset current;
         private VoiceScripts voice;
         private Mission mission;
+        private PrmParameters prm;
+        private int prmPage, prmGroup;
+        private static readonly string[] PrmGroups = { "Movement / animation", "Ground modes", "Action parameters", "Camera mounts", "VS III extension", "Raw / unknown" };
         private int script;
         private bool details, reportExpanded, meshesExpanded, bonesExpanded;
         private string boneFilter = "", clipFilter = "";
@@ -64,6 +67,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 current = data;
                 script = 0;
+                prmPage = prmGroup = 0;
+                prm = data && ext == ".prm" ? JsonUtility.FromJson<PrmParameters>(data.text) : null;
                 bonePage = clipPage = meshPage = materialPage = remapPage = 0;
                 voice = data && (ext == ".zvssc" || ext == ".sc") ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
                 mission = data && (ext == ".zvsmg" || ext == ".mg") ? JsonUtility.FromJson<Mission>(data.text) : null;
@@ -97,7 +102,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
             else if (data)
             {
-                if (voice != null) Voice();
+                if (prm != null) PrmView();
+                else if (voice != null) Voice();
                 else if (mission != null) MissionView();
                 if (GUILayout.Button("Copy JSON")) EditorGUIUtility.systemCopyBuffer = data.text;
             }
@@ -369,6 +375,34 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if (texture) ReadOnlyObject(propertyName, texture, typeof(Texture));
                 }
             }
+        }
+
+        private void PrmView()
+        {
+            EditorGUILayout.LabelField("Control Parameters", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Layout", prm.layout);
+            EditorGUILayout.LabelField("Size", $"{prm.byteLength} bytes (0x{prm.byteLength:X})");
+            EditorGUILayout.LabelField("VS III extended fields", prm.hasVs3Extension ? "Present by size" : "Not present");
+            EditorGUILayout.HelpBox(prm.orderEvidence, prm.decoded ? MessageType.Info : MessageType.Warning);
+            if (GUILayout.Button("Audit PRM"))
+            {
+                var audit = new System.Text.StringBuilder($"Zoids PRM audit: {((ZoidsImporter)target).assetPath}\n{prm.layout}; {prm.byteLength} bytes; {prm.orderEvidence}\n");
+                foreach (var word in prm.words ?? System.Array.Empty<PrmWord>())
+                    if (word.group != "Raw / unknown")
+                        audit.AppendLine($"0x{word.offset:X3} {word.name}: {(string.IsNullOrEmpty(word.floatText) ? word.integer.ToString() : word.floatText)} ({word.hex})");
+                Debug.Log(audit.ToString(), target);
+            }
+            if (!prm.decoded) return;
+            int next = EditorGUILayout.Popup("Parameter group", prmGroup, PrmGroups);
+            if (next != prmGroup) { prmGroup = next; prmPage = 0; }
+            var words = (prm.words ?? System.Array.Empty<PrmWord>()).Where(w => w.group == PrmGroups[prmGroup]).ToArray();
+            PageControls(ref prmPage, words.Length);
+            foreach (var word in words.Skip(prmPage * PageSize).Take(PageSize))
+            {
+                EditorGUILayout.LabelField($"0x{word.offset:X3}  {word.name}", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField(string.IsNullOrEmpty(word.floatText) ? word.integer.ToString() : word.floatText, word.hex, EditorStyles.miniLabel);
+            }
+            EditorGUILayout.HelpBox("Values are raw source units, read-only. Unknown fields and unswapped tail bytes are preserved in Copy JSON.", MessageType.None);
         }
 
         private void Voice()

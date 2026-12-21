@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-preview.16 — 2026-12-21
+
+- Add read-only native PRM control-parameter inspection, grouped by movement, ground modes, actions, camera mounts, and VS III extension fields.
+- Resolve headerless PRM byte order from a matching model DAT header when available, otherwise require explicit selection; retain all original bytes in the JSON report.
+- Automatically assign eligible model PRMs under zoid/ with verified sibling DAT headers. IDP and other PRMs can be assigned explicitly via Import Selected.
+- Add synthetic endian and native-extension import tests. No game data is included.
+
 ## 0.1.0-preview.15 — 2026-12-21
 
 - Skip material generation for source-hidden renderers by default; retain their geometry and hierarchy. Enable Import Hidden Materials to restore their material slots.

@@ -15,8 +15,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         [MenuItem(Menu + "Import File...", false, 10)]
         private static void Pick()
         {
-            string file = EditorUtility.OpenFilePanelWithFilters("Choose a model, pilot script or mission", "",
-                new[] { "VS III data", "dat,sc,mg", "All files", "*" });
+            string file = EditorUtility.OpenFilePanelWithFilters("Choose a model, parameter, pilot script or mission", "",
+                new[] { "VS III data", "dat,prm,sc,mg", "All files", "*" });
             if (!string.IsNullOrEmpty(file)) Import(file);
         }
 
@@ -31,6 +31,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             switch (Path.GetExtension(path ?? "").ToLowerInvariant())
             {
                 case ".dat": return ".dat";
+                case ".prm": return ".prm";
                 case ".sc": return ".zvssc";
                 case ".mg": return ".zvsmg";
                 default: return null;
@@ -49,7 +50,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             try
             {
                 string ext = Extension(file);
-                if (ext == null) throw new InvalidDataException("Select a .dat model, .sc voice script or .mg mission.");
+                if (ext == null) throw new InvalidDataException("Select a .dat model, .prm parameter, .sc voice script or .mg mission.");
                 string source = Path.GetFullPath(file);
                 string stem = Path.GetFileNameWithoutExtension(source);
                 string bank = null;
@@ -72,10 +73,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if (bank != null && new FileInfo(bank).Length > BinaryData.MaxFileBytes)
                         throw new InvalidDataException("Animation bank exceeds 128 MiB.");
                 }
+                else if (ext == ".prm") PrmParameters.Read(BinaryData.Load(source), SourceOrder.Auto);
                 else if (ext == ".zvssc") VoiceScripts.Read(BinaryData.Load(source), SourceOrder.Auto);
                 else Mission.Read(BinaryData.Load(source), SourceOrder.GameCube); // size validation, order inferred on import
 
-                if (ext == ".dat")
+                if (ext == ".dat" || ext == ".prm")
                 {
                     // Preserve the original path and .meta for a model already under Assets.
                     string assetsRoot = Path.GetFullPath("Assets").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
@@ -103,7 +105,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     AssetDatabase.ImportAsset(paired, ImportAssetOptions.ForceSynchronousImport);
                 }
                 File.Copy(source, path, false);
-                if (ext == ".dat") ImportDat(path);
+                if (ext == ".dat" || ext == ".prm") ImportDat(path);
                 else
                 {
                     AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
