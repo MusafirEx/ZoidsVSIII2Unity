@@ -28,6 +28,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public string envelopeSpace;
             public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts;
             public string[] geometryDiagnostics;
+            public int remappedMaterials;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -440,8 +441,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if (material.HasProperty(property)) material.SetTexture(property, image);
             }
             ctx.AddObjectToAsset(id, material);
-            materials.Add(address, material);
-            return material;
+            // Keep the generated material and texture sub-assets, even when the
+            // renderer uses an external override. Their local asset IDs stay stable.
+            Material external = options.ExternalMaterial(id);
+            if (external) report.remappedMaterials++;
+            Material effective = external ? external : material;
+            materials.Add(address, effective);
+            return effective;
         }
     }
 }

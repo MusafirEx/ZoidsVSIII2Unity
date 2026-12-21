@@ -7,7 +7,14 @@ namespace MusafirEx.ZoidsVSIII2Unity
 {
     public enum EnvelopeSpaceMode { HsdModelNode, Legacy, AllBindSpace }
 
-    [ScriptedImporter(8, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [Serializable]
+    public sealed class ZoidsMaterialRemap
+    {
+        public string source;
+        public Material material;
+    }
+
+    [ScriptedImporter(9, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -23,6 +30,16 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool resolveRestPose = true;
         public bool importTextures = true;
         public Shader shaderOverride;
+        [SerializeField] private ZoidsMaterialRemap[] materialRemaps = Array.Empty<ZoidsMaterialRemap>();
+
+        internal Material ExternalMaterial(string source)
+        {
+            if (materialRemaps != null)
+                foreach (var remap in materialRemaps)
+                    if (remap != null && remap.source == source && remap.material)
+                        return remap.material;
+            return null;
+        }
         public bool importAnimations = true;
         public bool pairAnimationBank = true;
         [Tooltip("Bake supported cross-joint position, aim and orientation references into AnimationClips.")]

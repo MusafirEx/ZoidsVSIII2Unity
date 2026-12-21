@@ -160,6 +160,57 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void ExtractedMaterialsAreIndependentAndRemapsSurviveReimport()
+        {
+            string path = Import("materials.zvsdat", Convert.FromBase64String(Synthetic.GameCube));
+            var generated = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().ToArray();
+            Assert.That(generated.Length, Is.GreaterThan(0));
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            var settings = new SerializedObject(importer);
+            var remaps = settings.FindProperty("materialRemaps");
+            remaps.arraySize = generated.Length;
+            for (int i = 0; i < generated.Length; i++)
+            {
+                Material external = ImportMenu.ExtractMaterial(path, generated[i], out bool created);
+                Assert.That(created, Is.True);
+                Assert.That(AssetDatabase.GetAssetPath(external), Does.EndWith(".mat"));
+                foreach (string property in external.GetTexturePropertyNames())
+                {
+                    Texture texture = external.GetTexture(property);
+                    if (texture && AssetDatabase.GetAssetPath(texture) != "")
+                        Assert.That(AssetDatabase.GetAssetPath(texture), Is.Not.EqualTo(path));
+                }
+                external.enableInstancing = true;
+                EditorUtility.SetDirty(external);
+                AssetDatabase.SaveAssets();
+                Assert.That(ImportMenu.ExtractMaterial(path, generated[i], out bool createdAgain), Is.EqualTo(external));
+                Assert.That(createdAgain, Is.False);
+                var entry = remaps.GetArrayElementAtIndex(i);
+                entry.FindPropertyRelative("source").stringValue = generated[i].name;
+                entry.FindPropertyRelative("material").objectReferenceValue = external;
+            }
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            importer.SaveAndReimport();
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var applied = prefab.GetComponentsInChildren<Renderer>(true).Select(r => r.sharedMaterial).Where(m => m).ToArray();
+            Assert.That(applied.Length, Is.GreaterThan(0));
+            foreach (var material in applied)
+            {
+                Assert.That(AssetDatabase.GetAssetPath(material), Does.EndWith(".mat"));
+                Assert.That(material.enableInstancing, Is.True);
+            }
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Count(), Is.EqualTo(generated.Length));
+            importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            settings = new SerializedObject(importer);
+            settings.FindProperty("materialRemaps").ClearArray();
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            importer.SaveAndReimport();
+            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
+                if (renderer.sharedMaterial) Assert.That(AssetDatabase.GetAssetPath(renderer.sharedMaterial), Is.EqualTo(path));
+        }
+
+        [Test]
         public void AutoAssignsOriginalDatAndSkipsBankAndUnrelatedDat()
         {
             var bytes = Convert.FromBase64String(Synthetic.GameCube);

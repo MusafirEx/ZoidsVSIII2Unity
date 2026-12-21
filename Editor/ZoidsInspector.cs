@@ -18,7 +18,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private int script;
         private bool details, reportExpanded, meshesExpanded, bonesExpanded;
         private string boneFilter = "", clipFilter = "";
-        private int bonePage, clipPage, meshPage, materialPage;
+        private int bonePage, clipPage, meshPage, materialPage, remapPage;
         private InspectionReport report;
 
         [System.Serializable]
@@ -29,7 +29,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int models, joints, meshes, triangles, textures, animations;
             public int embeddedAnimations, bankAnimations, ikChains, ikCoveredJoints;
             public int restPoseChangedJoints, inverseBindSamples;
-            public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts;
+            public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts, remappedMaterials;
             public string[] warnings;
         }
 
@@ -47,6 +47,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(24));
                 EditorGUILayout.Space();
                 DrawModelSettings();
+                if (tab == 3) MaterialRemaps(path);
             }
             else Field("sourceOrder");
 
@@ -62,7 +63,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 current = data;
                 script = 0;
-                bonePage = clipPage = meshPage = materialPage = 0;
+                bonePage = clipPage = meshPage = materialPage = remapPage = 0;
                 voice = data && (ext == ".zvssc" || ext == ".sc") ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
                 mission = data && (ext == ".zvsmg" || ext == ".mg") ? JsonUtility.FromJson<Mission>(data.text) : null;
                 report = data && isModel ? JsonUtility.FromJson<InspectionReport>(data.text) : null;
@@ -263,13 +264,90 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
+        private SerializedProperty FindRemap(string source)
+        {
+            var list = serializedObject.FindProperty("materialRemaps");
+            for (int i = 0; i < list.arraySize; i++)
+            {
+                var entry = list.GetArrayElementAtIndex(i);
+                if (entry.FindPropertyRelative("source").stringValue == source) return entry;
+            }
+            return null;
+        }
+
+        private void SetRemap(string source, Material replacement)
+        {
+            var entry = FindRemap(source);
+            if (entry == null)
+            {
+                if (!replacement) return;
+                var list = serializedObject.FindProperty("materialRemaps");
+                int index = list.arraySize;
+                list.InsertArrayElementAtIndex(index);
+                entry = list.GetArrayElementAtIndex(index);
+                entry.FindPropertyRelative("source").stringValue = source;
+            }
+            entry.FindPropertyRelative("material").objectReferenceValue = replacement;
+        }
+
+        private void MaterialRemaps(string path)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("External Materials", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Extract creates one editable .mat per source material and independent copies of embedded textures. Existing assets and active remaps are reused, never overwritten. Apply to bind the materials to the model.", MessageType.Info);
+            var materials = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().OrderBy(m => m.name).ToArray();
+            using (new EditorGUI.DisabledScope(materials.Length == 0))
+            {
+                if (GUILayout.Button("Extract Materials"))
+                {
+                    int created = 0, reused = 0, failed = 0;
+                    foreach (var material in materials)
+                    {
+                        var entry = FindRemap(material.name);
+                        if (entry != null && entry.FindPropertyRelative("material").objectReferenceValue)
+                        { reused++; continue; }
+                        try
+                        {
+                            Material extracted = ImportMenu.ExtractMaterial(path, material, out bool isNew);
+                            SetRemap(material.name, extracted);
+                            if (isNew) created++; else reused++;
+                        }
+                        catch (System.Exception ex)
+                        {
+                            failed++;
+                            Debug.LogError("Material extraction failed for " + material.name + ": " + ex.Message);
+                        }
+                    }
+                    AssetDatabase.SaveAssets();
+                    Debug.Log($"Zoids material extraction: {created} created, {reused} reused, {failed} failed. Apply to update the model.");
+                }
+            }
+            if (GUILayout.Button("Clear Material Remaps"))
+                serializedObject.FindProperty("materialRemaps").ClearArray();
+            PageControls(ref remapPage, materials.Length);
+            foreach (var generated in materials.Skip(remapPage * PageSize).Take(PageSize))
+            {
+                var entry = FindRemap(generated.name);
+                Material currentMaterial = entry == null ? null : entry.FindPropertyRelative("material").objectReferenceValue as Material;
+                EditorGUI.BeginChangeCheck();
+                var next = EditorGUILayout.ObjectField(generated.name, currentMaterial, typeof(Material), false) as Material;
+                if (EditorGUI.EndChangeCheck())
+                {
+                    if (!next || ImportMenu.ValidExternalMaterial(path, next))
+                        SetRemap(generated.name, next);
+                    else Debug.LogWarning("Choose a standalone .mat that does not reference sub-assets of this DAT. Extract Materials creates independent textures.");
+                }
+            }
+        }
+
         private void MaterialView(Object[] assets)
         {
             var materials = assets.OfType<Material>().OrderBy(m => m.name).ToArray();
             var textures = assets.OfType<Texture2D>().ToArray();
             EditorGUILayout.LabelField("Materials", materials.Length.ToString());
             EditorGUILayout.LabelField("Textures", textures.Length.ToString());
-            EditorGUILayout.HelpBox("These are generated material sub-assets. Shader Override and Import Textures control their generation; this inspector does not extract or remap external materials.", MessageType.Info);
+            EditorGUILayout.LabelField("Applied external remaps", (report?.remappedMaterials ?? 0).ToString());
+            EditorGUILayout.HelpBox("Generated fallback materials remain available. Shader Override and Import Textures do not overwrite external material edits.", MessageType.Info);
             PageControls(ref materialPage, materials.Length);
             foreach (var material in materials.Skip(materialPage * PageSize).Take(PageSize))
             {

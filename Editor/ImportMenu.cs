@@ -242,6 +242,83 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
+        // Extract independent, editable assets; never overwrite an existing file.
+        // Copy embedded textures first so the .mat does not depend back on its DAT.
+        internal static string MaterialFolder(string modelPath) =>
+            Path.GetDirectoryName(modelPath).Replace('\\', '/') + "/" + Path.GetFileNameWithoutExtension(modelPath) + "_Materials";
+
+        private static void EnsureAssetFolder(string folder)
+        {
+            if (AssetDatabase.IsValidFolder(folder)) return;
+            if (File.Exists(folder) || Directory.Exists(folder)) throw new IOException("Folder path is occupied: " + folder);
+            string parent = Path.GetDirectoryName(folder).Replace('\\', '/');
+            if (string.IsNullOrEmpty(AssetDatabase.CreateFolder(parent, Path.GetFileName(folder))) ||
+                !AssetDatabase.IsValidFolder(folder))
+                throw new IOException("Could not create folder " + folder);
+        }
+
+        private static void RequireNewAssetPath(string path)
+        {
+            if (AssetDatabase.LoadMainAssetAtPath(path) || File.Exists(path) || Directory.Exists(path))
+                throw new IOException("A different asset already exists at " + path);
+        }
+
+        internal static bool ValidExternalMaterial(string modelPath, Material material)
+        {
+            if (!material || !AssetDatabase.IsMainAsset(material)) return false;
+            string path = AssetDatabase.GetAssetPath(material);
+            return Path.GetExtension(path).Equals(".mat", StringComparison.OrdinalIgnoreCase) &&
+                !AssetDatabase.GetDependencies(path, false).Contains(modelPath);
+        }
+
+        internal static Material ExtractMaterial(string modelPath, Material source, out bool created)
+        {
+            if (!source || AssetDatabase.GetAssetPath(source) != modelPath)
+                throw new InvalidDataException("Select a generated material from this model.");
+            string folder = MaterialFolder(modelPath);
+            EnsureAssetFolder(folder);
+            string materialPath = folder + "/" + source.name + ".mat";
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if (existing)
+            {
+                if (!ValidExternalMaterial(modelPath, existing))
+                    throw new InvalidDataException("Existing material references the source DAT. Move or edit it before extracting: " + materialPath);
+                created = false;
+                return existing;
+            }
+            RequireNewAssetPath(materialPath);
+            var copy = new Material(source) { name = source.name };
+            try
+            {
+                foreach (string property in source.GetTexturePropertyNames())
+                {
+                    var texture = source.GetTexture(property) as Texture2D;
+                    if (!texture || AssetDatabase.GetAssetPath(texture) != modelPath) continue;
+                    string textures = folder + "/Textures";
+                    EnsureAssetFolder(textures);
+                    string texturePath = textures + "/" + texture.name + ".asset";
+                    Texture2D extracted = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+                    if (!extracted)
+                    {
+                        RequireNewAssetPath(texturePath);
+                        extracted = UnityEngine.Object.Instantiate(texture);
+                        extracted.name = texture.name;
+                        extracted.hideFlags = HideFlags.None;
+                        AssetDatabase.CreateAsset(extracted, texturePath);
+                    }
+                    copy.SetTexture(property, extracted);
+                }
+                AssetDatabase.CreateAsset(copy, materialPath);
+                created = true;
+                return copy;
+            }
+            catch
+            {
+                if (copy && !AssetDatabase.Contains(copy)) UnityEngine.Object.DestroyImmediate(copy);
+                throw;
+            }
+        }
+
         [MenuItem(Menu + "Export Selected Clips", false, 30)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", false, 50)]
         private static void Export() => ExportClips(SelectedPath);

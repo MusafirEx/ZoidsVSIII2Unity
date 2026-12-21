@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.14 — 2026-12-21
+
+- Add external editable material extraction and per-source-material remapping in the Material tab. Apply/Revert controls remap changes.
+- Copy embedded textures to independent Texture2D assets during extraction; reuse existing files without overwriting them and retain generated fallback assets.
+- Add a synthetic Unity EditMode regression test for extraction, preserved edits, remapping, and restoring fallback materials.
+
 ## 0.1.0-preview.13 — 2026-12-21
 
 - Organize the DAT model inspector into Model, Rig, Animation and Material tabs with shared Apply/Revert controls.
