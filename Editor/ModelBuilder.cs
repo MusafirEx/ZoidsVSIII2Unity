@@ -18,7 +18,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int embeddedAnimations, bankAnimations;
             public int symbols, relocations, models, joints, meshes, triangles, textures, animations;
             public int jointReferences, activeJointReferences, ikJoints, ikChains, ikCoveredJoints, referenceBakeSkipped, unsupportedReferences;
-            public long ikFrameAttempts, ikFrameSolved;
+            public long ikFrameAttempts, ikFrameSolved, expressionAttempts, expressionSolved;
+            public int expressionReferences, decodedExpressions;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -69,6 +70,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
             report.ikFrameAttempts = clips.IKFrameAttempts;
             report.ikFrameSolved = clips.IKFrameSolved;
+            report.expressionAttempts = clips.ExpressionAttempts;
+            report.expressionSolved = clips.ExpressionSolved;
+            if (report.expressionAttempts > report.expressionSolved) archive.Warn("Some expression evaluations were skipped.");
             if (report.ikFrameSolved < report.ikFrameAttempts) archive.Warn("Some IK frame solves were skipped (degenerate target or dependency).");
             if (report.referenceBakeSkipped > 0) archive.Warn("Joint reference bake budget reached; raw animation was retained for some clips.");
             if (report.ikJoints > report.ikCoveredJoints) archive.Warn("Some IK joints remain outside supported chains.");
@@ -104,12 +108,18 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 {
                     report.jointReferences++;
                     if (reference.Active) report.activeJointReferences++;
-                    if (reference.Type != 0x40000000 && (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4))
+                    if (reference.Type == 0x30000000)
+                    {
+                        report.expressionReferences++;
+                        if (ClipBuilder.SupportedExpression(reference)) report.decodedExpressions++;
+                    }
+                    if (!ClipBuilder.SupportedExpression(reference) && reference.Type != 0x40000000 && (reference.Type != 0x10000000 || reference.Target < 0 || reference.Subtype < 1 || reference.Subtype > 4))
                         report.unsupportedReferences++;
                     if (referenceDetails.Count < 1024)
                         referenceDetails.Add($"{label}/{joint.Name} jointKind={(joint.Flags >> 21) & 3} flags=0x{reference.Flags:X8} target=" +
                             (reference.Target >= 0 ? model.Joints[reference.Target].Name : "-") +
-                            (reference.Type == 0x40000000 ? $" length={reference.Length:R} roll={reference.Roll:R}" : ""));
+                            (reference.Type == 0x40000000 ? $" length={reference.Length:R} roll={reference.Roll:R}" : "") +
+                            (reference.Type == 0x30000000 ? $" bytecode={(reference.Code == null ? "unsupported" : reference.Code.Length.ToString())} inputs={reference.Inputs.Count}" : ""));
                 }
                 string id = joint.Name.Replace('/', '_').Replace('\\', '_').Trim();
                 if (id.Length == 0) id = $"joint_{j:D4}";

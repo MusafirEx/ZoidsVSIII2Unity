@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MusafirEx.ZoidsVSIII2Unity
 {
-    [ScriptedImporter(5, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(6, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -23,6 +23,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public bool bakeJointReferences = true;
         [Tooltip("Bake supported one/two-segment IK chains using descriptor lengths, target and pole links.")]
         public bool bakeIKChains = true;
+        [Tooltip("Bake bounded deterministic RObj bytecode expressions into transform curves.")]
+        public bool bakeExpressions = true;
         [Range(1, 120)] public int framesPerSecond = 60;
 
         internal static bool IsModelPath(string path)

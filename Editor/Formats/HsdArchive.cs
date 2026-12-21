@@ -11,10 +11,171 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal Vec(float x, float y, float z) { X = x; Y = y; Z = z; }
     }
 
+    internal struct ExpressionInput
+    {
+        internal int Joint, Flags;
+    }
+
+    // Bounded, deterministic expression VM. Slots retain their original 32-bit
+    // representation so integer comparisons and floating-point arithmetic coexist.
+    internal static class ExpressionVM
+    {
+        private static int OperandBytes(int op) =>
+            op == 2 || op == 3 || op == 4 ? 2 : op == 6 ? 4 : op == 5 || op == 0x3c ? 1 : 0;
+
+        internal static bool Measure(byte[] code, out int length)
+        {
+            length = 0;
+            var pending = new Stack<int>();
+            var seen = new HashSet<int>();
+            pending.Push(0);
+            while (pending.Count != 0)
+            {
+                int p = pending.Pop();
+                while (true)
+                {
+                    if (p < 0 || p >= code.Length) return false;
+                    if (!seen.Add(p)) break;
+                    int op = code[p++];
+                    if (op > 0x3c || op == 0x0b || op == 0x0c || op == 0x27) return false;
+                    int n = OperandBytes(op), operand = 0;
+                    if (p > code.Length - n) return false;
+                    for (int i = 0; i < n; i++) operand = unchecked((operand << 8) | code[p++]);
+                    length = Math.Max(length, p);
+                    if (op == 1) break;
+                    if (op == 3) pending.Push(p + operand);
+                    if (op == 4) p += operand;
+                    if (seen.Count > 2048) return false;
+                }
+            }
+            return length > 0;
+        }
+
+        internal static bool Evaluate(byte[] code, IList<float> args, int[] stack, out float result)
+        {
+            result = 0;
+            if (code == null) return false;
+            int p = 0, sp = 0;
+            float F(int i) => BitConverter.Int32BitsToSingle(i);
+            int B(float x) => BitConverter.SingleToInt32Bits(x);
+            bool Push(int value)
+            {
+                if (sp >= stack.Length) return false;
+                stack[sp++] = value;
+                return true;
+            }
+            for (int steps = 0; steps < 2048 && p < code.Length; steps++)
+            {
+                int op = code[p++];
+                int n = OperandBytes(op), operand = 0;
+                if (p > code.Length - n) return false;
+                for (int i = 0; i < n; i++) operand = unchecked((operand << 8) | code[p++]);
+                if (op == 0) continue;
+                if (op == 1)
+                {
+                    if (sp == 0) return false;
+                    result = F(stack[sp - 1]);
+                    return !float.IsNaN(result) && !float.IsInfinity(result);
+                }
+                if (op == 2)
+                {
+                    if (operand < 0 || operand >= args.Count || !Push(B(args[operand]))) return false;
+                    continue;
+                }
+                if (op == 3 || op == 4)
+                {
+                    if (op == 3 && sp == 0) return false;
+                    if (op == 4 || stack[--sp] != 0) p += operand;
+                    if (p < 0 || p >= code.Length) return false;
+                    continue;
+                }
+                if (op == 5) { sp = Math.Max(0, sp - operand); continue; }
+                if (op == 6) { if (!Push(operand)) return false; continue; }
+                if (op == 0x3c)
+                {
+                    if (operand >= sp || !Push(stack[sp - 1 - operand])) return false;
+                    continue;
+                }
+                if (sp == 0) return false;
+                int top = stack[sp - 1];
+                float x = F(top);
+                int v;
+                const double rad = Math.PI / 180.0;
+                switch (op)
+                {
+                    case 7: if (float.IsNaN(x) || x >= int.MaxValue || x < int.MinValue) return false; v = (int)x; break;
+                    case 8: v = B(top); break;
+                    case 9: v = B(-x); break;
+                    case 10: v = unchecked(-top); break;
+                    case 0x0d: v = B((float)Math.Sin(x * rad)); break;
+                    case 0x0e: v = B((float)Math.Cos(x * rad)); break;
+                    case 0x0f: v = B((float)Math.Tan(x * rad)); break;
+                    case 0x10: v = B((float)(Math.Asin(x) / rad)); break;
+                    case 0x11: v = B((float)(Math.Acos(x) / rad)); break;
+                    case 0x12: v = B((float)(Math.Atan(x) / rad)); break;
+                    case 0x13: v = B((float)Math.Log(x)); break;
+                    case 0x14: v = B((float)Math.Exp(x)); break;
+                    case 0x15: v = B(Math.Abs(x)); break;
+                    case 0x16: v = B(x > 0 ? (float)Math.Sqrt(x) : x); break;
+                    case 0x28: v = top < 0 ? unchecked(-top) : top; break;
+                    case 0x31: v = top == 0 ? 1 : 0; break;
+                    default:
+                        if (sp < 2) return false;
+                        int lhs = stack[sp - 2];
+                        float y = F(lhs);
+                        sp--;
+                        switch (op)
+                        {
+                            case 0x17: v = B(y + x); break;
+                            case 0x18: v = B(y - x); break;
+                            case 0x19: v = B(y * x); break;
+                            case 0x1a: v = B(y / x); break;
+                            case 0x1b: v = B(Math.Abs(x) <= Math.Abs(y) && y / x > 0 ? y - x * (float)Math.Truncate(y / x) : y); break;
+                            case 0x1c: v = unchecked(lhs + top); break;
+                            case 0x1d: v = unchecked(lhs - top); break;
+                            case 0x1e: v = unchecked(lhs * top); break;
+                            case 0x1f: v = top == 0 ? 0 : unchecked((int)((long)lhs / top)); break;
+                            case 0x20: v = top == 0 ? 0 : (int)((long)lhs % top); break;
+                            case 0x21: v = B((float)Math.Pow(y, x)); break;
+                            case 0x22: v = B(Math.Min(y, x)); break;
+                            case 0x23: v = B(Math.Max(y, x)); break;
+                            case 0x24: v = Math.Min(lhs, top); break;
+                            case 0x25: v = Math.Max(lhs, top); break;
+                            case 0x26: v = B(x == 0 ? (y >= 0 ? 90 : -90) : (float)(Math.Atan2(y, x) / rad)); break;
+                            case 0x29: v = lhs < top ? 1 : 0; break;
+                            case 0x2a: v = lhs > top ? 1 : 0; break;
+                            case 0x2b: v = lhs <= top ? 1 : 0; break;
+                            case 0x2c: v = lhs >= top ? 1 : 0; break;
+                            case 0x2d: v = lhs == top ? 1 : 0; break;
+                            case 0x2e: v = lhs != top ? 1 : 0; break;
+                            case 0x2f: v = lhs != 0 && top != 0 ? 1 : 0; break;
+                            case 0x30: v = lhs != 0 || top != 0 ? 1 : 0; break;
+                            case 0x32: v = (lhs != 0) != (top != 0) ? 1 : 0; break;
+                            case 0x33: v = y < x ? 1 : 0; break;
+                            case 0x34: v = y > x ? 1 : 0; break;
+                            case 0x35: v = y <= x ? 1 : 0; break;
+                            case 0x36: v = y >= x ? 1 : 0; break;
+                            case 0x37: v = y == x ? 1 : 0; break;
+                            case 0x38: v = y != x ? 1 : 0; break;
+                            case 0x39: v = lhs & top; break;
+                            case 0x3a: v = lhs | top; break;
+                            case 0x3b: v = lhs ^ top; break;
+                            default: return false;
+                        }
+                        break;
+                }
+                stack[sp - 1] = v;
+            }
+            return false;
+        }
+    }
+
     internal sealed class JointReference
     {
         internal int Flags, Address, Target = -1;
         internal float Length, Roll;
+        internal byte[] Code;
+        internal readonly List<ExpressionInput> Inputs = new List<ExpressionInput>();
         internal int Type => Flags & 0x70000000;
         internal int Subtype => Flags & 0x0fffffff;
         internal bool Active => (Flags & unchecked((int)0x80000000)) != 0;
@@ -212,6 +373,38 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         // RObj descriptors follow the inverse bind pointer. References are resolved only
         // after the complete skeleton has been read (forward references are normal).
+        private int expressionBytesLeft = 4000000;
+
+        private void ReadExpression(Model model, JointReference r, int payload)
+        {
+            int descriptor = Required(payload);
+            int code = Required(descriptor);
+            int table = Pointer(descriptor + ptr);
+            int stride = 2 * ptr;
+            const int mask = 0x03f703f7;
+            if (table >= 0)
+            {
+                bool ended = false;
+                for (int i = 0; i < 128; i++, table += stride)
+                {
+                    int target = Pointer(table + ptr);
+                    if (target < 0) { ended = true; break; }
+                    int flags = Data.I32(table);
+                    Require((flags & ~mask) == 0, "Unsupported expression input flags.");
+                    Require(model.ByAddress.TryGetValue(target, out int joint), "Unresolved expression input.");
+                    r.Inputs.Add(new ExpressionInput { Joint = joint, Flags = flags });
+                }
+                Require(ended, "Expression input list too long.");
+            }
+            var bytes = new byte[Math.Min(4096, Data.Length - code)];
+            for (int i = 0; i < bytes.Length; i++) bytes[i] = Data.U8(code + i);
+            Require(ExpressionVM.Measure(bytes, out int length), "Unsupported or malformed expression program.");
+            Require(length <= expressionBytesLeft, "Expression byte budget reached.");
+            expressionBytesLeft -= length;
+            Array.Resize(ref bytes, length);
+            r.Code = bytes;
+        }
+
         private void ReadReferences(Model model)
         {
             foreach (var joint in model.Joints)
@@ -230,6 +423,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             int address = Pointer(payload);
                             if (model.ByAddress.TryGetValue(address, out int target)) reference.Target = target;
                             else Warn(joint.Name + " has an unresolved joint reference.");
+                        }
+                        else if (reference.Type == 0x30000000)
+                        {
+                            try { ReadExpression(model, reference, payload); }
+                            catch (InvalidDataException ex) { Warn(joint.Name + " expression: " + ex.Message); }
                         }
                         else if (reference.Type == 0x40000000)
                         {

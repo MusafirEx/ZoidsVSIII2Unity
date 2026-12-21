@@ -60,6 +60,8 @@ internal static partial class Program
         References(true);
         IKReferences(false);
         IKReferences(true);
+        Expressions(false);
+        Expressions(true);
         Packets();
         Textures(false);
         Textures(true);

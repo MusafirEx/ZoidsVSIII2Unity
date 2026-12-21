@@ -14,6 +14,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal int ReferenceBakeSkipped { get; private set; }
         internal long IKFrameAttempts { get; private set; }
         internal long IKFrameSolved { get; private set; }
+        internal long ExpressionAttempts { get; private set; }
+        internal long ExpressionSolved { get; private set; }
         internal ClipBuilder(ZoidsImporter settings, long sampleBudget = 8000000)
         {
             this.settings = settings;
@@ -49,6 +51,17 @@ namespace MusafirEx.ZoidsVSIII2Unity
         {
             foreach (var r in j.References)
                 if (IsLink(r) && r.Subtype == subtype) return true;
+            return false;
+        }
+
+        internal static bool SupportedExpression(JointReference r) =>
+            r.Active && r.Type == 0x30000000 && r.Code != null &&
+            ((r.Subtype >= 1 && r.Subtype <= 3) || (r.Subtype >= 5 && r.Subtype <= 10));
+
+        private static bool ExpressionDriven(Joint j)
+        {
+            if (JointKind(j) != 0 || (j.Flags & 0x800000) != 0) return false;
+            foreach (var r in j.References) if (SupportedExpression(r)) return true;
             return false;
         }
 
@@ -119,13 +132,19 @@ namespace MusafirEx.ZoidsVSIII2Unity
             private readonly bool mirror;
             private readonly byte[] state;
             private readonly float scale;
+            private readonly bool expressions;
+            private readonly int[] expressionStack = new int[256];
+            private readonly List<float> expressionArgs = new List<float>();
+            internal long ExpressionAttempts { get; private set; }
+            internal long ExpressionSolved { get; private set; }
             private readonly Dictionary<int, IKChain> chains = new Dictionary<int, IKChain>();
             internal long Solved { get; private set; }
-            internal ReferencePose(Model model, Transform[] bones, bool mirror, float scale, List<IKChain> ik)
+            internal ReferencePose(Model model, Transform[] bones, bool mirror, float scale, List<IKChain> ik, bool expressions)
             {
                 this.model = model; this.bones = bones; this.mirror = mirror;
                 state = new byte[bones.Length];
                 this.scale = scale;
+                this.expressions = expressions;
                 foreach (var c in ik) chains.Add(c.First, c);
             }
 
@@ -154,6 +173,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     foreach (var r in joint.References)
                         if (IsLink(r) && r.Subtype == 4) { bone.rotation = bones[r.Target].rotation; break; }
                 }
+                if (expressions && ExpressionDriven(joint)) EvaluateExpressions(i, depth);
                 if (chains.TryGetValue(i, out IKChain chain))
                 {
                     if (!SolveChain(chain, depth)) { state[i] = 3; return false; }
@@ -161,6 +181,91 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 }
                 state[i] = 2;
                 return true;
+            }
+
+            // Convert Unity's mirrored rotation back to the Rz*Ry*Rx convention.
+            // Do not use Quaternion.eulerAngles (Unity's axis order differs).
+            private Vector3 SourceEuler(Quaternion q)
+            {
+                var m = Matrix4x4.Rotate(q);
+                float y = Mathf.Asin(Mathf.Clamp(-m[2, 0], -1, 1));
+                float x, z;
+                if (Mathf.Abs(Mathf.Cos(y)) > 1e-5f)
+                {
+                    x = Mathf.Atan2(m[2, 1], m[2, 2]);
+                    z = Mathf.Atan2(m[1, 0], m[0, 0]);
+                }
+                else
+                {
+                    x = 0;
+                    z = Mathf.Atan2(-m[0, 1], m[1, 1]);
+                }
+                float sign = mirror ? -1 : 1;
+                return new Vector3(x, y * sign, z * sign) * Mathf.Rad2Deg;
+            }
+
+            private Vector3 SourcePosition(Vector3 p)
+            {
+                if (mirror) p.x = -p.x;
+                return p / scale;
+            }
+
+            private void AddArguments(ExpressionInput input)
+            {
+                var t = bones[input.Joint];
+                void Add(int start, Vector3 value)
+                {
+                    for (int axis = 0; axis < 3; axis++)
+                        if ((input.Flags & (start << axis)) != 0) expressionArgs.Add(value[axis]);
+                }
+                Add(1, SourceEuler(t.localRotation));
+                Add(0x10, SourcePosition(t.localPosition));
+                Add(0x80, t.localScale);
+                Add(0x10000, SourceEuler(t.rotation));
+                Add(0x100000, SourcePosition(t.position));
+                Add(0x800000, t.lossyScale);
+            }
+
+            private void EvaluateExpressions(int index, int depth)
+            {
+                var joint = model.Joints[index];
+                var bone = bones[index];
+                foreach (var r in joint.References)
+                {
+                    if (!SupportedExpression(r)) continue;
+                    ExpressionAttempts++;
+                    bool ready = true;
+                    foreach (var input in r.Inputs)
+                        if (input.Joint != index && !Resolve(input.Joint, depth + 1)) { ready = false; break; }
+                    if (!ready) continue;
+                    expressionArgs.Clear();
+                    foreach (var input in r.Inputs) AddArguments(input);
+                    if (!ExpressionVM.Evaluate(r.Code, expressionArgs, expressionStack, out float value)) continue;
+                    int channel = r.Subtype;
+                    if (channel <= 3)
+                    {
+                        Vector3 euler = SourceEuler(bone.localRotation);
+                        euler[channel - 1] = value % 360f;
+                        float sign = mirror ? -1 : 1;
+                        bone.localRotation = Quaternion.AngleAxis(euler.z * sign, Vector3.forward) *
+                            Quaternion.AngleAxis(euler.y * sign, Vector3.up) *
+                            Quaternion.AngleAxis(euler.x, Vector3.right);
+                    }
+                    else if (channel <= 7)
+                    {
+                        Vector3 p = bone.localPosition;
+                        p[channel - 5] = value * scale * (channel == 5 && mirror ? -1 : 1);
+                        if (float.IsNaN(p[channel - 5]) || float.IsInfinity(p[channel - 5])) continue;
+                        bone.localPosition = p;
+                    }
+                    else
+                    {
+                        Vector3 s = bone.localScale;
+                        s[channel - 8] = value;
+                        bone.localScale = s;
+                    }
+                    ExpressionSolved++;
+                }
             }
 
             // Normalize before LookRotation: Unity rejects very small viewing
@@ -294,7 +399,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             int last, List<EditorCurveBinding> bindings, List<AnimationCurve> curves)
         {
             var driven = new List<int>();
-            for (int i = 0; i < bones.Length; i++) if (Driven(model.Joints[i])) driven.Add(i);
+            for (int i = 0; i < bones.Length; i++)
+                if (Driven(model.Joints[i]) || (settings.bakeExpressions && ExpressionDriven(model.Joints[i]))) driven.Add(i);
             if (!settings.bakeJointReferences) return;
             var ik = settings.bakeIKChains ? Chains(model) : new List<IKChain>();
             foreach (var c in ik)
@@ -304,7 +410,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 driven.Add(c.End);
             }
             if (driven.Count == 0) return;
-            long cost = (long)(last + 1) * (bones.Length + driven.Count * 7L);
+            long cost = (long)(last + 1) * (bones.Length + driven.Count * 10L);
             if (cost > samplesLeft) { ReferenceBakeSkipped++; return; }
 
             var keys = new Keyframe[driven.Count][][];
@@ -320,10 +426,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
             for (int k = 0; k < driven.Count; k++)
             {
-                keys[k] = new Keyframe[7][];
-                for (int c = 0; c < 7; c++) keys[k][c] = new Keyframe[last + 1];
+                keys[k] = new Keyframe[10][];
+                for (int c = 0; c < 10; c++) keys[k][c] = new Keyframe[last + 1];
             }
-            var pose = new ReferencePose(model, bones, settings.mirrorX, settings.scale, ik);
+            var pose = new ReferencePose(model, bones, settings.mirrorX, settings.scale, ik, settings.bakeExpressions);
             try
             {
                 for (int i = 0; i <= last; i++)
@@ -357,6 +463,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         previous[k] = q;
                         for (int c = 0; c < 3; c++) keys[k][c][i] = new Keyframe(t, p[c]);
                         for (int c = 0; c < 4; c++) keys[k][c + 3][i] = new Keyframe(t, q[c]);
+                        Vector3 s = bone.localScale;
+                        for (int c = 0; c < 3; c++) keys[k][c + 7][i] = new Keyframe(t, s[c]);
                     }
                 }
             }
@@ -372,9 +480,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             for (int k = 0; k < driven.Count; k++)
             {
                 string path = AnimationUtility.CalculateTransformPath(bones[driven[k]], root);
-                for (int c = 0; c < 7; c++)
+                for (int c = 0; c < 10; c++)
                 {
-                    string property = c < 3 ? "m_LocalPosition." + "xyz"[c] : "m_LocalRotation." + "xyzw"[c - 3];
+                    string property = c < 3 ? "m_LocalPosition." + "xyz"[c] :
+                        c < 7 ? "m_LocalRotation." + "xyzw"[c - 3] : "m_LocalScale." + "xyz"[c - 7];
                     var binding = EditorCurveBinding.FloatCurve(path, typeof(Transform), property);
                     var values = keys[k][c];
                     bool constant = true;
@@ -394,6 +503,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
             IKFrameAttempts += (long)(last + 1) * ik.Count;
             IKFrameSolved += pose.Solved;
+            ExpressionAttempts += pose.ExpressionAttempts;
+            ExpressionSolved += pose.ExpressionSolved;
             samplesLeft -= cost;
         }
 

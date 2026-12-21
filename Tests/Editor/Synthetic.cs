@@ -91,6 +91,45 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return bytes;
         }
 
+        internal static byte[] WithExpression(bool pc)
+        {
+            byte[] source = System.Convert.FromBase64String(pc ? ZoidsPC : GameCube);
+            int Read(int pos)
+            {
+                int v = 0;
+                for (int i = 0; i < 4; i++) v |= source[pos + (pc ? i : 3 - i)] << (8 * i);
+                return v;
+            }
+            int size = Read(4), count = Read(8), ptr = pc ? 8 : 4;
+            int joint = size, robj = joint + (pc ? 96 : 64);
+            int expr = robj + (pc ? 24 : 12), args = expr + 2 * ptr, code = args + 4 * ptr;
+            int extra = code + 16 - size, control = pc ? 32 : 64;
+            int[] slots = {control + 3 * ptr, joint + (pc ? 0x58 : 0x3c),
+                robj + (pc ? 16 : 8), expr, expr + ptr, args + ptr};
+            int[] addresses = {joint, robj, expr, code, args, control};
+            var bytes = new byte[source.Length + extra + slots.Length * 4];
+            void Put(int pos, int val)
+            {
+                for (int i = 0; i < 4; i++) bytes[pos + (pc ? i : 3 - i)] = (byte)(val >> (8 * i));
+            }
+            System.Array.Copy(source, 0, bytes, 0, 32 + size);
+            System.Array.Copy(source, 32 + size, bytes, 32 + size + extra, count * 4);
+            System.Array.Copy(source, 32 + size + count * 4, bytes,
+                32 + size + extra + (count + slots.Length) * 4, source.Length - (32 + size + count * 4));
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Put(32 + slots[i], addresses[i]);
+                Put(32 + size + extra + (count + i) * 4, slots[i]);
+            }
+            for (int i = 0; i < 3; i++) Put(32 + joint + 5 * ptr + 12 + i * 4, 0x3f800000);
+            Put(32 + robj + ptr, unchecked((int)0xB0000008)); // scale X
+            Put(32 + args, 0x10); // input local translation X
+            byte[] program = {2, 0, 0, 6, 0x40, 0, 0, 0, 0x19, 1}; // argument times 2
+            System.Array.Copy(program, 0, bytes, 32 + code, program.Length);
+            Put(0, bytes.Length); Put(4, size + extra); Put(8, count + slots.Length);
+            return bytes;
+        }
+
         internal const string GameCube =
             "AAAEYwAAA6AAAAAfAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAD+AAAA/gAAA" +
             "P4AAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAAAAAAAAAAA/gAAAP4AAAD+AAABAAAAA" +

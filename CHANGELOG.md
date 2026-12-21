@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.10 — 2026-12-21
+
+- Decode RObj expression descriptors and input references and bake deterministic bytecode into rotation, position and scale channels.
+- Report decoded expressions and attempted/successful frame evaluations. Unsupported or invalid expressions retain the underlying transform.
+- Random opcodes, native callbacks and angular limits remain unsupported.
+
 ## 0.1.0-preview.9 — 2026-12-21
 
 - Bake supported one/two-segment IK chains from joint flags, descriptor lengths, endpoint and pole links, including mirrored axes and bend sign.

@@ -78,6 +78,23 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             finally { UnityEngine.Object.DestroyImmediate(clone); }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BakesExpressionScaleFromAnimatedInput(bool pc)
+        {
+            string path = Import("expression.zvsdat", Synthetic.WithExpression(pc));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single();
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var driven = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                clip.SampleAnimation(clone, .05f);
+                Assert.That(driven.localScale.x, Is.EqualTo(10).Within(.001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]

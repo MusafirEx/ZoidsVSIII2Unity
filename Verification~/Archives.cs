@@ -78,6 +78,22 @@ internal static partial class Program
         Check(j[4].References.Single().Target == 1, "IK target resolution");
     }
 
+    static void Expressions(bool pc)
+    {
+        var archive = new HsdArchive(Synthetic.WithExpression(pc));
+        archive.Decode();
+        var reference = archive.Models[0].Joints[2].References.Single();
+        Check(reference.Subtype == 8 && reference.Inputs.Count == 1 && reference.Inputs[0].Joint == 1, "expression inputs");
+        var stack = new int[256];
+        Check(ExpressionVM.Evaluate(reference.Code, new float[] { 5 }, stack, out float val) && val == 10, "expression arithmetic");
+        Check(!ExpressionVM.Measure(new byte[] {0x0c, 1}, out _), "reject random expression");
+        Check(!ExpressionVM.Measure(new byte[] {6, 0, 0}, out _), "reject truncated operand");
+        Check(!ExpressionVM.Evaluate(new byte[] {0x19, 1}, new float[0], stack, out _), "reject expression underflow");
+        byte[] branch = {6, 0, 0, 0, 1, 3, 0, 6, 6, 0x3f, 0x80, 0, 0, 1, 6, 0x40, 0, 0, 0, 1};
+        Check(ExpressionVM.Measure(branch, out int len) && len == branch.Length &&
+            ExpressionVM.Evaluate(branch, new float[0], stack, out val) && val == 2, "conditional branch");
+    }
+
     static void Packets()
     {
         byte[] bytes = Convert.FromBase64String(Synthetic.GameCube);
