@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.13 — 2026-12-21
+
+- Organize the DAT model inspector into Model, Rig, Animation and Material tabs with shared Apply/Revert controls.
+- Expose Envelope Space in Rig, add searchable joint and clip lists, per-clip preview/selection and export, and generated material/texture references.
+- Keep the preview.12 model, rig and clip import behavior unchanged; the voice/mission inspectors remain available.
+
 ## 0.1.0-preview.12 — 2026-12-21
 
 - Apply the HSD envelope model-node matrix to single- and multi-influence vertices when the mesh owner is not a skeleton root. Keep the original inverse bind and animation hierarchy.

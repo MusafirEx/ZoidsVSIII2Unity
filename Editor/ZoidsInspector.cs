@@ -9,71 +9,279 @@ namespace MusafirEx.ZoidsVSIII2Unity
     [CustomEditor(typeof(ZoidsImporter))]
     internal sealed class ZoidsInspector : ScriptedImporterEditor
     {
+        private static readonly string[] Tabs = { "Model", "Rig", "Animation", "Material" };
+        private const int PageSize = 12;
+        private int tab;
         private TextAsset current;
         private VoiceScripts voice;
         private Mission mission;
         private int script;
-        private bool details;
+        private bool details, reportExpanded, meshesExpanded, bonesExpanded;
+        private string boneFilter = "", clipFilter = "";
+        private int bonePage, clipPage, meshPage, materialPage;
+        private InspectionReport report;
+
+        [System.Serializable]
+        private sealed class InspectionReport
+        {
+            public string layout, bankPath, envelopeSpace;
+            public bool paired, bankAvailable;
+            public int models, joints, meshes, triangles, textures, animations;
+            public int embeddedAnimations, bankAnimations, ikChains, ikCoveredJoints;
+            public int restPoseChangedJoints, inverseBindSamples;
+            public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts;
+            public string[] warnings;
+        }
 
         private void Field(string name) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name));
+        private bool Enabled(string name) => serializedObject.FindProperty(name).boolValue;
 
         public override void OnInspectorGUI()
         {
             var importer = (ZoidsImporter)target;
             string path = importer.assetPath, ext = Path.GetExtension(path).ToLowerInvariant();
-            serializedObject.Update();
             bool isModel = ZoidsImporter.IsModelPath(path);
+            serializedObject.Update();
             if (isModel)
             {
-                Field("scale");
-                Field("mirrorX");
-                Field("resolveRestPose");
-                Field("importGeometry");
-                if (serializedObject.FindProperty("importGeometry").boolValue)
-                {
-                    Field("flipV");
-                    Field("reverseWinding");
-                    Field("importTextures");
-                    Field("shaderOverride");
-                }
-                Field("importAnimations");
-                if (serializedObject.FindProperty("importAnimations").boolValue)
-                {
-                    Field("framesPerSecond");
-                    Field("pairAnimationBank");
-                    Field("bakeJointReferences");
-                }
-                if (serializedObject.FindProperty("resolveRestPose").boolValue ||
-                    (serializedObject.FindProperty("importAnimations").boolValue && serializedObject.FindProperty("bakeJointReferences").boolValue))
-                {
-                    Field("bakeIKChains");
-                    Field("bakeExpressions");
-                }
+                tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(24));
+                EditorGUILayout.Space();
+                DrawModelSettings();
             }
             else Field("sourceOrder");
+
             serializedObject.ApplyModifiedProperties();
             ApplyRevertGUI();
             if (!target) return;
-            var data = AssetDatabase.LoadAllAssetsAtPath(path).OfType<TextAsset>().FirstOrDefault();
-            if (!data) return;
+
+            var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            var data = isModel
+                ? assets.OfType<TextAsset>().FirstOrDefault(a => a.name.EndsWith("_ImportReport", System.StringComparison.Ordinal))
+                : assets.OfType<TextAsset>().FirstOrDefault();
             if (current != data)
             {
                 current = data;
                 script = 0;
-                voice = ext == ".zvssc" || ext == ".sc" ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
-                mission = ext == ".zvsmg" || ext == ".mg" ? JsonUtility.FromJson<Mission>(data.text) : null;
+                bonePage = clipPage = meshPage = materialPage = 0;
+                voice = data && (ext == ".zvssc" || ext == ".sc") ? JsonUtility.FromJson<VoiceScripts>(data.text) : null;
+                mission = data && (ext == ".zvsmg" || ext == ".mg") ? JsonUtility.FromJson<Mission>(data.text) : null;
+                report = data && isModel ? JsonUtility.FromJson<InspectionReport>(data.text) : null;
             }
             EditorGUILayout.Space();
-            if (voice != null) Voice();
-            else if (mission != null) MissionView();
-            else
+            if (isModel)
             {
-                if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
-                if (isModel && GUILayout.Button("Audit Model and Animation Bindings")) ImportMenu.Audit(path);
-                EditorGUILayout.HelpBox(data.text, MessageType.None);
+                var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (!root)
+                    EditorGUILayout.HelpBox("No imported model is available. Apply settings or check the Console for import errors.", MessageType.Info);
+                else
+                {
+                    EditorGUILayout.LabelField("Imported result", EditorStyles.boldLabel);
+                    switch (tab)
+                    {
+                        case 0: ModelView(path, root, assets); break;
+                        case 1: RigView(root); break;
+                        case 2: AnimationView(path, assets); break;
+                        case 3: MaterialView(assets); break;
+                    }
+                    EditorGUILayout.Space();
+                    if (GUILayout.Button("Audit Model and Animation Bindings")) ImportMenu.Audit(path);
+                }
+                if (data)
+                {
+                    reportExpanded = EditorGUILayout.Foldout(reportExpanded, "Import report", true);
+                    if (reportExpanded) EditorGUILayout.HelpBox(data.text, MessageType.None);
+                    if (GUILayout.Button("Copy Import Report")) EditorGUIUtility.systemCopyBuffer = data.text;
+                }
             }
-            if (GUILayout.Button(isModel ? "Copy Import Report" : "Copy JSON"))
-                EditorGUIUtility.systemCopyBuffer = data.text;
+            else if (data)
+            {
+                if (voice != null) Voice();
+                else if (mission != null) MissionView();
+                if (GUILayout.Button("Copy JSON")) EditorGUIUtility.systemCopyBuffer = data.text;
+            }
+        }
+
+        private void DrawModelSettings()
+        {
+            switch (tab)
+            {
+                case 0:
+                    Field("scale");
+                    Field("mirrorX");
+                    Field("importGeometry");
+                    using (new EditorGUI.DisabledScope(!Enabled("importGeometry")))
+                    {
+                        Field("reverseWinding");
+                        Field("flipV");
+                    }
+                    break;
+                case 1:
+                    Field("resolveRestPose");
+                    Field("envelopeSpace");
+                    using (new EditorGUI.DisabledScope(!Enabled("resolveRestPose") &&
+                        !(Enabled("importAnimations") && Enabled("bakeJointReferences"))))
+                    {
+                        Field("bakeIKChains");
+                        Field("bakeExpressions");
+                    }
+                    EditorGUILayout.HelpBox("Original joint hierarchy and transform animation. IK, expressions and envelope-space settings affect the imported rig; Avatar retargeting is not provided.", MessageType.Info);
+                    break;
+                case 2:
+                    Field("importAnimations");
+                    using (new EditorGUI.DisabledScope(!Enabled("importAnimations")))
+                    {
+                        Field("framesPerSecond");
+                        Field("pairAnimationBank");
+                        Field("bakeJointReferences");
+                    }
+                    break;
+                case 3:
+                    using (new EditorGUI.DisabledScope(!Enabled("importGeometry")))
+                    {
+                        Field("importTextures");
+                        Field("shaderOverride");
+                    }
+                    if (!Enabled("importGeometry"))
+                        EditorGUILayout.HelpBox("Enable Import Geometry in Model to generate meshes and their materials.", MessageType.Info);
+                    break;
+            }
+        }
+
+        private static void ReadOnlyObject(string label, Object value, System.Type type)
+        {
+            using (new EditorGUI.DisabledScope(true))
+                EditorGUILayout.ObjectField(label, value, type, false);
+        }
+
+        private static void AssetRow(Object asset, System.Type type)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(true))
+                    EditorGUILayout.ObjectField(asset, type, false);
+                if (GUILayout.Button("Ping", GUILayout.Width(45))) EditorGUIUtility.PingObject(asset);
+            }
+        }
+
+        private static void PageControls(ref int page, int count)
+        {
+            int pages = Mathf.Max(1, (count + PageSize - 1) / PageSize);
+            page = Mathf.Clamp(page, 0, pages - 1);
+            if (pages == 1) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(page == 0))
+                    if (GUILayout.Button("Previous")) page--;
+                GUILayout.Label($"{page + 1} / {pages}", EditorStyles.centeredGreyMiniLabel);
+                using (new EditorGUI.DisabledScope(page >= pages - 1))
+                    if (GUILayout.Button("Next")) page++;
+            }
+        }
+
+        private void ModelView(string path, GameObject root, Object[] assets)
+        {
+            var meshes = assets.OfType<Mesh>().OrderBy(m => m.name).ToArray();
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            ReadOnlyObject("Model", root, typeof(GameObject));
+            if (report != null) EditorGUILayout.LabelField("Format", report.layout ?? "");
+            EditorGUILayout.LabelField("Meshes", meshes.Length.ToString());
+            EditorGUILayout.LabelField("Triangles", (report?.triangles ?? 0).ToString());
+            EditorGUILayout.LabelField("Rigid / Skinned", $"{renderers.OfType<MeshRenderer>().Count()} / {renderers.OfType<SkinnedMeshRenderer>().Count()}");
+            EditorGUILayout.LabelField("Enabled renderers", renderers.Count(r => r.enabled).ToString());
+            if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
+            meshesExpanded = EditorGUILayout.Foldout(meshesExpanded, "Mesh assets", true);
+            if (meshesExpanded)
+            {
+                PageControls(ref meshPage, meshes.Length);
+                foreach (var mesh in meshes.Skip(meshPage * PageSize).Take(PageSize))
+                {
+                    AssetRow(mesh, typeof(Mesh));
+                    EditorGUILayout.LabelField($"{mesh.vertexCount} vertices  •  {mesh.subMeshCount} submeshes", EditorStyles.miniLabel);
+                }
+            }
+            if (report?.warnings != null && report.warnings.Length > 0)
+                EditorGUILayout.HelpBox($"{report.warnings.Length} import warnings. Expand Import report for details.", MessageType.Warning);
+        }
+
+        private void RigView(GameObject root)
+        {
+            var skins = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            var bones = root.GetComponentsInChildren<Transform>(true)
+                .Where(t => t != root.transform && t.parent != root.transform &&
+                    !t.GetComponent<MeshFilter>() && !t.GetComponent<SkinnedMeshRenderer>()).ToArray();
+            EditorGUILayout.LabelField("Imported joints", (report?.joints ?? bones.Length).ToString());
+            EditorGUILayout.LabelField("Skinned renderers", skins.Length.ToString());
+            if (report != null)
+            {
+                EditorGUILayout.LabelField("IK chains / joints covered", $"{report.ikChains} / {report.ikCoveredJoints}");
+                EditorGUILayout.LabelField("Rest pose changes", report.restPoseChangedJoints.ToString());
+                EditorGUILayout.LabelField("Applied envelope space", report.envelopeSpace ?? "Not reported");
+                EditorGUILayout.LabelField("Owner / Root / Fallback", $"{report.envelopeOwnerSpaceParts} / {report.envelopeRootParts} / {report.envelopeFallbackParts}");
+            }
+            bonesExpanded = EditorGUILayout.Foldout(bonesExpanded, "Joint hierarchy", true);
+            if (!bonesExpanded) return;
+            string filter = EditorGUILayout.TextField("Find joint", boneFilter);
+            if (filter != boneFilter) { boneFilter = filter; bonePage = 0; }
+            var matches = bones.Where(t => t.name.IndexOf(boneFilter, System.StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            EditorGUILayout.LabelField("Matches", matches.Length.ToString());
+            PageControls(ref bonePage, matches.Length);
+            foreach (var joint in matches.Skip(bonePage * PageSize).Take(PageSize))
+            {
+                EditorGUILayout.LabelField(AnimationUtility.CalculateTransformPath(joint, root.transform), EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField($"P {joint.localPosition:F3}  R {joint.localEulerAngles:F2}  S {joint.localScale:F3}", EditorStyles.wordWrappedMiniLabel);
+            }
+        }
+
+        private void AnimationView(string path, Object[] assets)
+        {
+            var clips = assets.OfType<AnimationClip>().OrderBy(c => c.name).ToArray();
+            EditorGUILayout.LabelField("Animation clips", clips.Length.ToString());
+            if (report != null)
+            {
+                EditorGUILayout.LabelField("Embedded / Bank", $"{report.embeddedAnimations} / {report.bankAnimations}");
+                EditorGUILayout.LabelField("Bank", report.paired ? "Paired" : report.bankAvailable ? "Available (not paired)" : "Not found");
+                if (!string.IsNullOrEmpty(report.bankPath))
+                    EditorGUILayout.LabelField(report.bankPath, EditorStyles.wordWrappedMiniLabel);
+            }
+            if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path);
+            using (new EditorGUI.DisabledScope(clips.Length == 0))
+                if (GUILayout.Button("Export Animation Clips")) { ImportMenu.ExportClips(path); GUIUtility.ExitGUI(); }
+            string filter = EditorGUILayout.TextField("Find clip", clipFilter);
+            if (filter != clipFilter) { clipFilter = filter; clipPage = 0; }
+            var matches = clips.Where(c => c.name.IndexOf(clipFilter, System.StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            EditorGUILayout.LabelField("Matches", matches.Length.ToString());
+            PageControls(ref clipPage, matches.Length);
+            foreach (var clip in matches.Skip(clipPage * PageSize).Take(PageSize))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(true)) EditorGUILayout.ObjectField(clip, typeof(AnimationClip), false);
+                    if (GUILayout.Button("Play", GUILayout.Width(45))) ZoidsPreview.Open(path, clip);
+                    if (GUILayout.Button("Select", GUILayout.Width(50))) { Selection.activeObject = clip; GUIUtility.ExitGUI(); }
+                }
+                EditorGUILayout.LabelField($"{clip.length:F3}s  •  {clip.frameRate:F0} fps", EditorStyles.miniLabel);
+            }
+        }
+
+        private void MaterialView(Object[] assets)
+        {
+            var materials = assets.OfType<Material>().OrderBy(m => m.name).ToArray();
+            var textures = assets.OfType<Texture2D>().ToArray();
+            EditorGUILayout.LabelField("Materials", materials.Length.ToString());
+            EditorGUILayout.LabelField("Textures", textures.Length.ToString());
+            EditorGUILayout.HelpBox("These are generated material sub-assets. Shader Override and Import Textures control their generation; this inspector does not extract or remap external materials.", MessageType.Info);
+            PageControls(ref materialPage, materials.Length);
+            foreach (var material in materials.Skip(materialPage * PageSize).Take(PageSize))
+            {
+                AssetRow(material, typeof(Material));
+                EditorGUILayout.LabelField(material.shader ? material.shader.name : "No shader", EditorStyles.miniLabel);
+                if (!material.shader) continue;
+                foreach (string propertyName in material.GetTexturePropertyNames())
+                {
+                    Texture texture = material.GetTexture(propertyName);
+                    if (texture) ReadOnlyObject(propertyName, texture, typeof(Texture));
+                }
+            }
         }
 
         private void Voice()

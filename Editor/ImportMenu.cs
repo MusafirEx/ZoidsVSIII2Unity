@@ -244,9 +244,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         [MenuItem(Menu + "Export Selected Clips", false, 30)]
         [MenuItem("Assets/ZoidsVSIII2Unity/Export Selected Clips", false, 50)]
-        private static void Export()
+        private static void Export() => ExportClips(SelectedPath);
+
+        internal static void ExportClips(string path)
         {
-            string path = SelectedPath;
             var clips = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().ToArray();
             if (clips.Length == 0) { EditorUtility.DisplayDialog("ZoidsVSIII2Unity", "No animation clips found.", "OK"); return; }
             string parent = Path.GetDirectoryName(path).Replace('\\', '/');
