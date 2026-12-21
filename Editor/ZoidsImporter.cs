@@ -14,7 +14,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public Material material;
     }
 
-    [ScriptedImporter(10, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg", "prm" })]
+    [ScriptedImporter(11, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg", "prm" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts, missions and PRM parameters. HSD archives contain their own layout information.")]
@@ -94,6 +94,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             order = PrmParameters.ModelOrder(modelPath);
                             if (order != SourceOrder.Auto) evidence = "Inferred from " + modelPath;
                         }
+                        if (order == SourceOrder.Auto && catalogEntry != null && catalogEntry.unusedSlot)
+                            evidence = "Unused catalog slot: no model assigned to infer byte order. Raw bytes retained; explicit Source Order is available.";
                         var parameterData = PrmParameters.Read(bytes, order, evidence);
                         if (idp)
                         {
@@ -105,6 +107,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             parameterData.catalogStatus = catalogStatus;
                             if (catalogEntry != null)
                             {
+                                parameterData.catalogUnusedSlot = catalogEntry.unusedSlot;
                                 parameterData.catalogPrimaryName = catalogEntry.name;
                                 parameterData.catalogAlternateName = catalogEntry.english;
                                 parameterData.catalogPrimaryHex = catalogEntry.nameHex;

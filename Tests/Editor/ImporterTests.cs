@@ -404,6 +404,21 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void ReservedIdMarkerRequiresNoModelCode()
+        {
+            var record = new byte[PrmCatalog.RecordSize];
+            byte[] marker = { 0x81, 0xA1, 0x8C, 0x87, 0x94, 0xD4, 0x81, 0xA1 };
+            Array.Copy(marker, record, marker.Length);
+            Assert.That(PrmCatalog.ReadRecord(record).unusedSlot, Is.True);
+            record[0x48] = (byte)'a';
+            Assert.That(PrmCatalog.ReadRecord(record).unusedSlot, Is.False);
+            record[0x48] = 0;
+            record[8] = (byte)'X';
+            Assert.That(PrmCatalog.ReadRecord(record).unusedSlot, Is.False);
+            Assert.That(PrmCatalog.ReadRecord(new byte[PrmCatalog.RecordSize]).unusedSlot, Is.False);
+        }
+
+        [Test]
         public void IdpUsesCatalogRecordIndexAndMatchingModel()
         {
             string etc = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(folder, "etc"));

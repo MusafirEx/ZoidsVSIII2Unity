@@ -383,12 +383,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (!string.IsNullOrEmpty(prm.catalogPath))
             {
                 EditorGUILayout.LabelField("Zoids ID", prm.idpId.ToString("D3"));
-                EditorGUILayout.LabelField("Zoids name", string.IsNullOrEmpty(prm.catalogName) ? "Unresolved" : prm.catalogName);
+                EditorGUILayout.LabelField("Zoids name", prm.catalogUnusedSlot ? "Unused ID / Reserved" : string.IsNullOrEmpty(prm.catalogName) ? "Unresolved" : prm.catalogName);
                 EditorGUILayout.LabelField("Primary name (0x00)", string.IsNullOrEmpty(prm.catalogPrimaryName) ? "—" : prm.catalogPrimaryName);
                 EditorGUILayout.LabelField("Alternate name (0x1F)", string.IsNullOrEmpty(prm.catalogAlternateName) ? "—" : prm.catalogAlternateName);
                 if (!string.IsNullOrEmpty(prm.catalogEncoding))
                     EditorGUILayout.LabelField(prm.catalogEncoding, EditorStyles.wordWrappedMiniLabel);
-                EditorGUILayout.LabelField("Model code", string.IsNullOrEmpty(prm.catalogModel) ? "Unresolved" : prm.catalogModel);
+                EditorGUILayout.LabelField("Model code", prm.catalogUnusedSlot ? "Not assigned" : string.IsNullOrEmpty(prm.catalogModel) ? "Unresolved" : prm.catalogModel);
                 EditorGUILayout.LabelField("Catalog", prm.catalogPath, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.HelpBox(prm.catalogStatus ?? "Catalog unavailable", MessageType.Info);
                 if (!string.IsNullOrEmpty(prm.catalogModelPath))
@@ -400,7 +400,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             EditorGUILayout.LabelField("Layout", prm.layout);
             EditorGUILayout.LabelField("Size", $"{prm.byteLength} bytes (0x{prm.byteLength:X})");
             EditorGUILayout.LabelField("VS III extended fields", prm.hasVs3Extension ? "Present by size" : "Not present");
-            EditorGUILayout.HelpBox(prm.orderEvidence, prm.decoded ? MessageType.Info : MessageType.Warning);
+            EditorGUILayout.HelpBox(prm.orderEvidence, prm.decoded || prm.catalogUnusedSlot ? MessageType.Info : MessageType.Warning);
             if (GUILayout.Button("Audit PRM"))
             {
                 var audit = new System.Text.StringBuilder($"Zoids PRM audit: {((ZoidsImporter)target).assetPath}\n{prm.layout}; {prm.byteLength} bytes; {prm.orderEvidence}\n");

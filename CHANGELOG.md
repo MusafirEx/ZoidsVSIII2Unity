@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.19 — 2026-12-21
+
+- Distinguish catalog records marked 欠番 with no model code from unresolved model lookups. Keep the raw name, bytes and explicit byte-order diagnostic available.
+- Add synthetic tests for reserved markers and model-bearing or unrelated records.
+
 ## 0.1.0-preview.18 — 2026-12-21
 
 - Decode both catalog name fields as CP932/Shift-JIS with a Windows fallback when managed code pages are unavailable; normalize full-width Latin in the alternate name.

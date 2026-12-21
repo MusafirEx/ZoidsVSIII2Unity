@@ -63,6 +63,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         internal sealed class CatalogText
         {
             internal string name, english, model, nameHex, englishHex, encodingStatus;
+            internal bool unusedSlot;
         }
 
         private static int FieldLength(byte[] bytes, int offset, int length)
@@ -161,6 +162,21 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return "";
         }
 
+        // The primary name of a reserved slot is the CP932 marker 欠番,
+        // optionally surrounded by black-square padding (81 A1). Match the
+        // complete field, even when the platform has no CP932 decoder.
+        private static bool IsUnusedName(byte[] record)
+        {
+            int end = FieldLength(record, 0, 0x1F);
+            int i = 0;
+            while (i + 1 < end && record[i] == 0x81 && record[i + 1] == 0xA1) i += 2;
+            if (i + 4 > end || record[i] != 0x8C || record[i + 1] != 0x87 ||
+                record[i + 2] != 0x94 || record[i + 3] != 0xD4) return false;
+            i += 4;
+            while (i + 1 < end && record[i] == 0x81 && record[i + 1] == 0xA1) i += 2;
+            return i == end;
+        }
+
         internal static CatalogText ReadRecord(byte[] record)
         {
             Require(record.Length == RecordSize, "Invalid Zoid catalog record size.");
@@ -169,11 +185,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
             // The alternate/English field may use full-width Latin glyphs.
             // Normalize compatibility characters only for this display label.
             english = english.Normalize(NormalizationForm.FormKC).Trim();
+            string model = Encoding.ASCII.GetString(record, 0x48, FieldLength(record, 0x48, 8)).Trim();
             return new CatalogText
             {
                 name = name,
                 english = english,
-                model = Encoding.ASCII.GetString(record, 0x48, FieldLength(record, 0x48, 8)).Trim(),
+                model = model,
+                unusedSlot = string.IsNullOrEmpty(model) && IsUnusedName(record),
                 nameHex = BitConverter.ToString(record, 0, 0x1F).Replace("-", ""),
                 englishHex = BitConverter.ToString(record, 0x1F, 0x15).Replace("-", ""),
                 encodingStatus = $"Name 0x00: {firstStatus}; name 0x1F: {secondStatus}"
@@ -217,7 +235,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     bool namesEmpty = true;
                     for (int p = 0; p < 0x34; p++)
                         if (record[p] != 0) { namesEmpty = false; break; }
-                    status = namesEmpty && string.IsNullOrEmpty(entry.model) ? "Empty catalog entry" : "Matched local catalog record";
+                    status = entry.unusedSlot ? "Unused catalog slot (reserved ID; no model assigned)" :
+                        namesEmpty && string.IsNullOrEmpty(entry.model) ? "Empty catalog entry" : "Matched local catalog record";
                     return true;
                 }
             }
@@ -243,7 +262,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public string catalogPath, catalogName, catalogModel, catalogModelPath, catalogStatus;
         public string catalogPrimaryName, catalogAlternateName, catalogPrimaryHex, catalogAlternateHex, catalogEncoding;
         public int byteLength;
-        public bool decoded, hasVs3Extension;
+        public bool decoded, hasVs3Extension, catalogUnusedSlot;
         public PrmWord[] words;
 
         internal static bool IsSizeSupported(long size) => size >= 0x310 && size <= 65536;
