@@ -228,6 +228,18 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void DecodesTxtWhitespaceAndNullSeparators()
+        {
+            byte[] text = { 0x20, 0x41, 0, 0x42, 0x0d, 0x0a, 0x20 };
+            Assert.That(TextRecords.Decode(text, TxtEncoding.Auto, out _), Is.EqualTo(" A\0B\r\n "));
+            Assert.That(TextRecords.Decode(text, TxtEncoding.CP932, out _), Is.EqualTo(" A\0B\r\n "));
+            Assert.That(TextRecords.Display("A\0B"), Is.EqualTo("A\\x00B"));
+            byte[] jp = { 0x83, 0x65, 0x83, 0x58, 0x83, 0x67, 0x20 };
+            string decoded = TextRecords.Decode(jp, TxtEncoding.Auto, out string status);
+            if (!status.Contains("unavailable")) Assert.That(decoded, Is.EqualTo("\u30c6\u30b9\u30c8 "));
+        }
+
+        [Test]
         public void EquivalentMaterialsShareOneAssetAndCanBeSeparated()
         {
             string path = Import("duplicate.zvsdat", DuplicateMaterialFixture(false));

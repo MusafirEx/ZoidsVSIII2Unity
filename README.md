@@ -3,7 +3,7 @@
 [![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
 [![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
 
-**0.1.0-preview.21** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+**0.1.0-preview.22** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
 ## Install via Unity Package Manager (UPM)
 
@@ -53,6 +53,8 @@ For models outside the project, **Import File...** copies `name.dat` and its ban
 - **Audit Model and Animation Bindings** in the Inspector (or **Tools > ZoidsVSIII2Unity > Audit Selected Model**) logs the imported mesh, material, texture and clip counts, clip durations, curve counts and missing transform binding paths in the Unity Console. Each clip is sampled at five evenly spaced times on an isolated model clone. The audit counts moving joints and flags non-finite transforms; clips unchanged at the sampled times are reported separately. The audit also compares sampled vertices of enabled renderers to identify clips that move visible geometry. **Copy Import Report** gives the detected layout, counts, bank path, separate embedded/bank clip counts, pairing status and warnings. For a mismatch, record the filename, source layout, Unity version, render pipeline, clip ID, frame, joint and expected behavior.
 
 The IK solver reads active second-joint RObj bend limits (types 5/6) and applies them in rest pose and sampled clips. Ordinary joint rotation limits (types 1–6) are applied before expressions, and local expression inputs use the original Euler channels rather than decomposed quaternions. Other limit types and game-specific runtime pose overrides are not yet reproduced.
+
+For text files, select a `.txt` and choose **Assets > ZoidsVSIII2Unity > Decode Selected TXT**. The read-only window supports Auto (UTF-8/BOM or CP932 fallback), CP932 and UTF-8. Control bytes are escaped for display, and source hex is available for audit. Original files are never rewritten; custom binary control codes are not interpreted.
 
 ## Format coverage
 

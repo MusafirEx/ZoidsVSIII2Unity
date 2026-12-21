@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.22 — 2026-12-21
+
+- Add read-only TXT Decoder with UTF-8, UTF-16 BOM and CP932 support, original hex and bounded Console audit. Keep native TXT import and source bytes unchanged.
+- Preserve whitespace and NUL separators; add text reader regression coverage.
+
 ## 0.1.0-preview.21 — 2026-12-21
 
 - Apply ordinary HSD joint rotation limits 1–6 in the original constraint order (after aim/orientation and before expressions); report their count separately from IK limits.

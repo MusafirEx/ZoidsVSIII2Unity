@@ -100,14 +100,19 @@ namespace MusafirEx.ZoidsVSIII2Unity
 
         private static string DecodeName(byte[] bytes, int offset, int length, out string status)
         {
-            int count = FieldLength(bytes, offset, length);
+            return DecodeCp932(bytes, offset, FieldLength(bytes, offset, length), out status).Trim();
+        }
+
+        // Decode the requested span without trimming; text files use significant whitespace.
+        internal static string DecodeCp932(byte[] bytes, int offset, int count, out string status)
+        {
             bool ascii = true;
             for (int n = 0; n < count; n++)
                 if (bytes[offset + n] >= 0x80) { ascii = false; break; }
             if (ascii)
             {
                 status = "ASCII";
-                return Encoding.ASCII.GetString(bytes, offset, count).Trim();
+                return Encoding.ASCII.GetString(bytes, offset, count);
             }
             var cp932 = Cp932.Value;
             if (cp932 != null)
@@ -115,12 +120,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 try
                 {
                     status = "CP932";
-                    return cp932.GetString(bytes, offset, count).Trim();
+                    return cp932.GetString(bytes, offset, count);
                 }
                 catch (DecoderFallbackException)
                 {
                     status = "Partial CP932 (invalid bytes replaced); raw bytes retained";
-                    return Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, new DecoderReplacementFallback("\uFFFD")).GetString(bytes, offset, count).Trim();
+                    return Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, new DecoderReplacementFallback("\uFFFD")).GetString(bytes, offset, count);
                 }
             }
             // Unity's Mono distribution can omit I18N.CJK. The Windows editor
@@ -139,7 +144,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (MultiByteToWideChar(932, invalidChars, field, count, output, output.Capacity) > 0)
                         {
                             status = "CP932 (Windows)";
-                            return output.ToString().Trim();
+                            return output.ToString();
                         }
                     }
                     int fallbackSize = MultiByteToWideChar(932, 0, field, count, null, 0);
@@ -149,7 +154,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         if (MultiByteToWideChar(932, 0, field, count, output, output.Capacity) > 0)
                         {
                             status = "Partial CP932 (Windows); raw bytes retained";
-                            return output.ToString().Trim();
+                            return output.ToString();
                         }
                     }
                     status = "Invalid CP932 sequence; raw bytes retained";
