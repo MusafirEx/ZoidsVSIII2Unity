@@ -387,6 +387,23 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         [Test]
+        public void ReadsShiftJisCatalogNamesAndNormalizesFullWidthLatin()
+        {
+            var record = new byte[PrmCatalog.RecordSize];
+            // CP932 for the synthetic Japanese test label and full-width TEST.
+            byte[] primary = { 0x83, 0x65, 0x83, 0x58, 0x83, 0x67 };
+            byte[] alternate = { 0x82, 0x73, 0x82, 0x64, 0x82, 0x72, 0x82, 0x73 };
+            Array.Copy(primary, 0, record, 0, primary.Length);
+            Array.Copy(alternate, 0, record, 0x1F, alternate.Length);
+            var text = PrmCatalog.ReadRecord(record);
+            StringAssert.StartsWith("836583588367", text.nameHex);
+            StringAssert.StartsWith("8273826482728273", text.englishHex);
+            if (text.encodingStatus.Contains("unavailable")) Assert.Ignore("CP932 not installed on this runtime; raw bytes retained.");
+            Assert.That(text.name, Is.EqualTo("\u30C6\u30B9\u30C8"));
+            Assert.That(text.english, Is.EqualTo("TEST"));
+        }
+
+        [Test]
         public void IdpUsesCatalogRecordIndexAndMatchingModel()
         {
             string etc = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(folder, "etc"));

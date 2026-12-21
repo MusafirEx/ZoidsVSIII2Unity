@@ -384,6 +384,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 EditorGUILayout.LabelField("Zoids ID", prm.idpId.ToString("D3"));
                 EditorGUILayout.LabelField("Zoids name", string.IsNullOrEmpty(prm.catalogName) ? "Unresolved" : prm.catalogName);
+                EditorGUILayout.LabelField("Primary name (0x00)", string.IsNullOrEmpty(prm.catalogPrimaryName) ? "—" : prm.catalogPrimaryName);
+                EditorGUILayout.LabelField("Alternate name (0x1F)", string.IsNullOrEmpty(prm.catalogAlternateName) ? "—" : prm.catalogAlternateName);
+                if (!string.IsNullOrEmpty(prm.catalogEncoding))
+                    EditorGUILayout.LabelField(prm.catalogEncoding, EditorStyles.wordWrappedMiniLabel);
                 EditorGUILayout.LabelField("Model code", string.IsNullOrEmpty(prm.catalogModel) ? "Unresolved" : prm.catalogModel);
                 EditorGUILayout.LabelField("Catalog", prm.catalogPath, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.HelpBox(prm.catalogStatus ?? "Catalog unavailable", MessageType.Info);
@@ -401,7 +405,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 var audit = new System.Text.StringBuilder($"Zoids PRM audit: {((ZoidsImporter)target).assetPath}\n{prm.layout}; {prm.byteLength} bytes; {prm.orderEvidence}\n");
                 if (!string.IsNullOrEmpty(prm.catalogPath))
+                {
                     audit.AppendLine($"IDP ID {prm.idpId:D3}; name={prm.catalogName}; model={prm.catalogModel}; table={prm.catalogPath}; {prm.catalogStatus}");
+                    audit.AppendLine($"Primary name={prm.catalogPrimaryName}; alternate name={prm.catalogAlternateName}; {prm.catalogEncoding}");
+                    audit.AppendLine($"Primary hex={prm.catalogPrimaryHex}; alternate hex={prm.catalogAlternateHex}");
+                }
                 foreach (var word in prm.words ?? System.Array.Empty<PrmWord>())
                     if (word.group != "Raw / unknown")
                         audit.AppendLine($"0x{word.offset:X3} {word.name}: {(string.IsNullOrEmpty(word.floatText) ? word.integer.ToString() : word.floatText)} ({word.hex})");

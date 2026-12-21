@@ -74,14 +74,19 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         string evidence = order == SourceOrder.Auto ? "No verified model; choose Source Order." : "Explicit Source Order";
                         string modelPath = Path.ChangeExtension(ctx.assetPath, ".dat");
                         string catalogPath = null, catalogName = null, catalogModel = null, catalogStatus = null;
+                        PrmCatalog.CatalogText catalogEntry = null;
                         bool idp = PrmCatalog.TryId(ctx.assetPath, out int id);
                         if (idp)
                         {
                             catalogPath = PrmCatalog.CatalogPath(ctx.assetPath);
                             ctx.DependsOnSourceAsset(catalogPath);
                             modelPath = null;
-                            if (PrmCatalog.TryRead(catalogPath, id, out catalogName, out catalogModel, out catalogStatus))
+                            if (PrmCatalog.TryRead(catalogPath, id, out catalogEntry, out catalogStatus))
+                            {
+                                catalogName = string.IsNullOrEmpty(catalogEntry.english) ? catalogEntry.name : catalogEntry.english;
+                                catalogModel = catalogEntry.model;
                                 modelPath = PrmCatalog.ModelPath(ctx.assetPath, catalogModel);
+                            }
                         }
                         if (order == SourceOrder.Auto && !string.IsNullOrEmpty(modelPath))
                         {
@@ -98,6 +103,14 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             parameterData.catalogModel = catalogModel;
                             parameterData.catalogModelPath = modelPath;
                             parameterData.catalogStatus = catalogStatus;
+                            if (catalogEntry != null)
+                            {
+                                parameterData.catalogPrimaryName = catalogEntry.name;
+                                parameterData.catalogAlternateName = catalogEntry.english;
+                                parameterData.catalogPrimaryHex = catalogEntry.nameHex;
+                                parameterData.catalogAlternateHex = catalogEntry.englishHex;
+                                parameterData.catalogEncoding = catalogEntry.encodingStatus;
+                            }
                         }
                         AddText(ctx, name, parameterData);
                         return;

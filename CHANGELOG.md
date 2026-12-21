@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.18 — 2026-12-21
+
+- Decode both catalog name fields as CP932/Shift-JIS with a Windows fallback when managed code pages are unavailable; normalize full-width Latin in the alternate name.
+- Show both names, encoding status and original name field bytes in the PRM audit. Preserve unresolved or invalid sequences without substituting ASCII question marks.
+- Add synthetic Japanese and full-width Latin decoding coverage.
+
 ## 0.1.0-preview.17 — 2026-12-21
 
 - Resolve IDP PRM IDs against the user's local etc/n_Zoid.dat catalog (record stride 0x7FC). Display English name, model code and model asset reference; no roster is bundled.

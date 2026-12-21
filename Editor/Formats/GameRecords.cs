@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
 using static MusafirEx.ZoidsVSIII2Unity.BinaryData;
 
 namespace MusafirEx.ZoidsVSIII2Unity
@@ -58,23 +60,144 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return fallback;
         }
 
-        private static string FixedAscii(byte[] bytes, int offset, int length)
+        internal sealed class CatalogText
+        {
+            internal string name, english, model, nameHex, englishHex, encodingStatus;
+        }
+
+        private static int FieldLength(byte[] bytes, int offset, int length)
         {
             int end = offset;
             while (end < offset + length && bytes[end] != 0) end++;
-            return System.Text.Encoding.ASCII.GetString(bytes, offset, end - offset).Trim();
+            return end - offset;
+        }
+
+        private static readonly Lazy<Encoding> Cp932 = new Lazy<Encoding>(() =>
+        {
+            try { return Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback); }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
+            // Some managed runtimes ship code pages as an optional provider.
+            // Discover it only if installed; no extra package is required.
+            try
+            {
+                var type = Type.GetType("System.Text.CodePagesEncodingProvider, System.Text.Encoding.CodePages", false);
+                var provider = type?.GetProperty("Instance")?.GetValue(null) as EncodingProvider;
+                if (provider != null)
+                {
+                    Encoding.RegisterProvider(provider);
+                    return Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+                }
+            }
+            catch (Exception) { }
+            return null;
+        });
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern int MultiByteToWideChar(uint codePage, uint flags, byte[] bytes,
+            int byteCount, StringBuilder output, int outputCount);
+
+        private static string DecodeName(byte[] bytes, int offset, int length, out string status)
+        {
+            int count = FieldLength(bytes, offset, length);
+            bool ascii = true;
+            for (int n = 0; n < count; n++)
+                if (bytes[offset + n] >= 0x80) { ascii = false; break; }
+            if (ascii)
+            {
+                status = "ASCII";
+                return Encoding.ASCII.GetString(bytes, offset, count).Trim();
+            }
+            var cp932 = Cp932.Value;
+            if (cp932 != null)
+            {
+                try
+                {
+                    status = "CP932";
+                    return cp932.GetString(bytes, offset, count).Trim();
+                }
+                catch (DecoderFallbackException)
+                {
+                    status = "Partial CP932 (invalid bytes replaced); raw bytes retained";
+                    return Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, new DecoderReplacementFallback("\uFFFD")).GetString(bytes, offset, count).Trim();
+                }
+            }
+            // Unity's Mono distribution can omit I18N.CJK. The Windows editor
+            // can still decode CP932 via the OS without a managed dependency.
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                var field = new byte[count];
+                Array.Copy(bytes, offset, field, 0, count);
+                try
+                {
+                    const uint invalidChars = 8;
+                    int size = MultiByteToWideChar(932, invalidChars, field, count, null, 0);
+                    if (size > 0)
+                    {
+                        var output = new StringBuilder(size + 1);
+                        if (MultiByteToWideChar(932, invalidChars, field, count, output, output.Capacity) > 0)
+                        {
+                            status = "CP932 (Windows)";
+                            return output.ToString().Trim();
+                        }
+                    }
+                    int fallbackSize = MultiByteToWideChar(932, 0, field, count, null, 0);
+                    if (fallbackSize > 0)
+                    {
+                        var output = new StringBuilder(fallbackSize + 1);
+                        if (MultiByteToWideChar(932, 0, field, count, output, output.Capacity) > 0)
+                        {
+                            status = "Partial CP932 (Windows); raw bytes retained";
+                            return output.ToString().Trim();
+                        }
+                    }
+                    status = "Invalid CP932 sequence; raw bytes retained";
+                    return "";
+                }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            }
+            status = "CP932 decoder unavailable; raw bytes retained";
+            return "";
+        }
+
+        internal static CatalogText ReadRecord(byte[] record)
+        {
+            Require(record.Length == RecordSize, "Invalid Zoid catalog record size.");
+            string name = DecodeName(record, 0, 0x1F, out string firstStatus);
+            string english = DecodeName(record, 0x1F, 0x15, out string secondStatus);
+            // The alternate/English field may use full-width Latin glyphs.
+            // Normalize compatibility characters only for this display label.
+            english = english.Normalize(NormalizationForm.FormKC).Trim();
+            return new CatalogText
+            {
+                name = name,
+                english = english,
+                model = Encoding.ASCII.GetString(record, 0x48, FieldLength(record, 0x48, 8)).Trim(),
+                nameHex = BitConverter.ToString(record, 0, 0x1F).Replace("-", ""),
+                englishHex = BitConverter.ToString(record, 0x1F, 0x15).Replace("-", ""),
+                encodingStatus = $"Name 0x00: {firstStatus}; name 0x1F: {secondStatus}"
+            };
         }
 
         internal static void ReadRecord(byte[] record, out string english, out string model)
         {
-            Require(record.Length == RecordSize, "Invalid Zoid catalog record size.");
-            english = FixedAscii(record, 0x1F, 0x15);
-            model = FixedAscii(record, 0x48, 8);
+            var text = ReadRecord(record);
+            english = text.english;
+            model = text.model;
         }
 
         internal static bool TryRead(string catalogPath, int id, out string english, out string model, out string status)
         {
-            english = model = "";
+            bool found = TryRead(catalogPath, id, out CatalogText entry, out status);
+            english = entry?.english ?? "";
+            model = entry?.model ?? "";
+            return found;
+        }
+
+        internal static bool TryRead(string catalogPath, int id, out CatalogText entry, out string status)
+        {
+            entry = null;
             status = "Catalog not found";
             try
             {
@@ -90,8 +213,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     stream.Seek((long)id * RecordSize, SeekOrigin.Begin);
                     byte[] record = reader.ReadBytes(RecordSize);
                     if (record.Length != RecordSize) { status = "Truncated catalog record"; return false; }
-                    ReadRecord(record, out english, out model);
-                    status = string.IsNullOrEmpty(english) && string.IsNullOrEmpty(model) ? "Empty catalog entry" : "Matched local catalog record";
+                    entry = ReadRecord(record);
+                    bool namesEmpty = true;
+                    for (int p = 0; p < 0x34; p++)
+                        if (record[p] != 0) { namesEmpty = false; break; }
+                    status = namesEmpty && string.IsNullOrEmpty(entry.model) ? "Empty catalog entry" : "Matched local catalog record";
                     return true;
                 }
             }
@@ -115,6 +241,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public string layout, orderEvidence, rawHex;
         public int idpId = -1;
         public string catalogPath, catalogName, catalogModel, catalogModelPath, catalogStatus;
+        public string catalogPrimaryName, catalogAlternateName, catalogPrimaryHex, catalogAlternateHex, catalogEncoding;
         public int byteLength;
         public bool decoded, hasVs3Extension;
         public PrmWord[] words;
