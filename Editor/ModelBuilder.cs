@@ -28,7 +28,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public string envelopeSpace;
             public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts;
             public string[] geometryDiagnostics;
-            public int remappedMaterials;
+            public int remappedMaterials, generatedMaterials, mergedMaterialSources, hiddenMaterialSlotsSkipped;
+            public int visibleRenderers, materialSourceCount;
+            public string[] materialBindings;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -41,6 +43,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly List<string> bindDiagnostics = new List<string>();
         private readonly List<string> geometryDiagnostics = new List<string>();
         private readonly Dictionary<int, Material> materials = new Dictionary<int, Material>();
+        private readonly Dictionary<(Color tint, byte[] pixels, int width, int height), Material> equivalentMaterials =
+            new Dictionary<(Color tint, byte[] pixels, int width, int height), Material>();
+        private readonly Dictionary<(Color tint, byte[] pixels, int width, int height), string> equivalentMaterialIds =
+            new Dictionary<(Color tint, byte[] pixels, int width, int height), string>();
+        private readonly List<string> materialBindings = new List<string>();
+        private readonly Dictionary<int, string> materialIds = new Dictionary<int, string>();
         private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
         private readonly ClipBuilder clips;
         private readonly Matrix4x4 conversion;
@@ -82,6 +90,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
             report.bindDiagnostics = bindDiagnostics.ToArray();
             report.envelopeSpace = options.envelopeSpace.ToString();
             report.geometryDiagnostics = geometryDiagnostics.ToArray();
+            report.materialBindings = materialBindings.ToArray();
+            report.materialSourceCount = materials.Count;
             if (report.restPoseIKAttempts > report.restPoseIKSolved || report.restPoseExpressionAttempts > report.restPoseExpressionSolved)
                 archive.Warn("Some rest pose constraints could not be evaluated.");
             report.referenceBakeSkipped = clips.ReferenceBakeSkipped;
@@ -405,24 +415,54 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 Joint owner = model.Joints[part.Owner];
                 geometryDiagnostics.Add($"{id}: {(skin ? "skinned" : "rigid")}, owner={owner.Name} flags=0x{owner.Flags:X8}, enabled={renderer.enabled}, vertices={n}, singleSlots={singleSlots}, blendedSlots={blendedSlots}, {spaceDiagnostic}, meshBoundsCenter={mesh.bounds.center.ToString("F4")}, meshBoundsSize={mesh.bounds.size.ToString("F4")}");
             }
-            renderer.sharedMaterial = GetMaterial(part.Material);
+            if (renderer.enabled) report.visibleRenderers++;
+            if (renderer.enabled || options.importHiddenMaterials)
+            {
+                renderer.sharedMaterial = GetMaterial(part.Material);
+                if (materialBindings.Count < 512)
+                    materialBindings.Add($"{id}: {MaterialId(part.Material)} -> {materialIds[part.Material]} ({renderer.sharedMaterial.name})");
+            }
+            else
+            {
+                // Keep hidden geometry and its transform paths, but omit the
+                // unused material slot. Enabling hidden materials restores it.
+                renderer.sharedMaterials = new Material[0];
+                report.hiddenMaterialSlotsSkipped++;
+                if (materialBindings.Count < 512) materialBindings.Add($"{id}: hidden material omitted");
+            }
             ctx.AddObjectToAsset(id, mesh);
             report.meshes++;
             report.triangles += faces.Length / 3;
         }
 
+        private static string MaterialId(int address) => address < 0 ? "Default" : $"Material_{address:X}";
+
         private Material GetMaterial(int address)
         {
             if (materials.TryGetValue(address, out Material cached)) return cached;
             var src = archive.Materials[address];
-            string id = address < 0 ? "Default" : $"Material_{address:X}";
+            string id = MaterialId(address);
+            Material external = options.ExternalMaterial(id);
+            var tint = new Color(src.R / 255f, src.G / 255f, src.B / 255f, Mathf.Clamp01(src.Alpha));
+            // All generated materials in this import use the same shader and
+            // defaults. The decoder shares pixel arrays for identical texture
+            // sources; only matching tint, texture and dimensions may merge.
+            var key = (tint, src.Pixels, src.Pixels == null ? 0 : src.Width, src.Pixels == null ? 0 : src.Height);
+            if (options.mergeEquivalentMaterials && equivalentMaterials.TryGetValue(key, out Material shared) &&
+                (!external || external == shared))
+            {
+                materials.Add(address, shared);
+                // Find canonical generated ID even when its effective material is external.
+                materialIds[address] = equivalentMaterialIds[key];
+                report.mergedMaterialSources++;
+                return shared;
+            }
             Shader shader = options.shaderOverride;
             if (!shader && GraphicsSettings.currentRenderPipeline)
                 shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("HDRP/Lit");
             if (!shader) shader = Shader.Find("Standard") ?? Shader.Find("Unlit/Texture");
             if (!shader) throw new InvalidDataException("No supported shader found. Set Shader Override.");
             var material = new Material(shader) { name = id };
-            var tint = new Color(src.R / 255f, src.G / 255f, src.B / 255f, Mathf.Clamp01(src.Alpha));
             foreach (string property in new[] { "_BaseColor", "_Color" })
                 if (material.HasProperty(property)) material.SetColor(property, tint);
             if (src.Pixels != null)
@@ -443,10 +483,16 @@ namespace MusafirEx.ZoidsVSIII2Unity
             ctx.AddObjectToAsset(id, material);
             // Keep the generated material and texture sub-assets, even when the
             // renderer uses an external override. Their local asset IDs stay stable.
-            Material external = options.ExternalMaterial(id);
             if (external) report.remappedMaterials++;
+            report.generatedMaterials++;
             Material effective = external ? external : material;
             materials.Add(address, effective);
+            materialIds[address] = id;
+            if (!equivalentMaterials.ContainsKey(key))
+            {
+                equivalentMaterials.Add(key, effective);
+                equivalentMaterialIds.Add(key, id);
+            }
             return effective;
         }
     }

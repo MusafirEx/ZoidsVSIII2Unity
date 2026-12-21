@@ -159,6 +159,61 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Count(), Is.EqualTo(1));
         }
 
+        // Duplicate the synthetic draw descriptor and material descriptor, but
+        // reference the same texture and polygon chain. No retail data is used.
+        private static byte[] DuplicateMaterialFixture(bool hidden)
+        {
+            byte[] source = Convert.FromBase64String(Synthetic.GameCube);
+            int Read(int at) => (source[at] << 24) | (source[at + 1] << 16) | (source[at + 2] << 8) | source[at + 3];
+            int size = Read(4), count = Read(8);
+            const int draw = 168, child = 64, extra = 40;
+            int originalMaterial = Read(32 + draw + 8);
+            int newDraw = size, newMaterial = size + 16;
+            var bytes = new byte[source.Length + extra + 16];
+            void Put(int at, int value)
+            {
+                for (int i = 0; i < 4; i++) bytes[at + i] = (byte)(value >> (24 - i * 8));
+            }
+            Array.Copy(source, 0, bytes, 0, 32 + size);
+            Array.Copy(source, 32 + draw, bytes, 32 + newDraw, 16);
+            Array.Copy(source, 32 + originalMaterial, bytes, 32 + newMaterial, 24);
+            Array.Copy(source, 32 + size, bytes, 32 + size + extra, count * 4);
+            Array.Copy(source, 32 + size + count * 4, bytes, 32 + size + extra + (count + 4) * 4, source.Length - (32 + size + count * 4));
+            Put(32 + draw + 4, newDraw);
+            Put(32 + newDraw + 8, newMaterial);
+            int[] relocations = { draw + 4, newDraw + 8, newDraw + 12, newMaterial + 8 };
+            for (int i = 0; i < relocations.Length; i++) Put(32 + size + extra + (count + i) * 4, relocations[i]);
+            Put(0, bytes.Length); Put(4, size + extra); Put(8, count + 4);
+            if (hidden) Put(32 + child + 4, Read(32 + child + 4) | 0x10);
+            return bytes;
+        }
+
+        [Test]
+        public void EquivalentMaterialsShareOneAssetAndCanBeSeparated()
+        {
+            string path = Import("duplicate.zvsdat", DuplicateMaterialFixture(false));
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Mesh>().Count(), Is.EqualTo(4));
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Count(), Is.EqualTo(1));
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            importer.mergeEquivalentMaterials = false;
+            importer.SaveAndReimport();
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void HiddenMaterialsAreOptionalWithoutRemovingGeometry()
+        {
+            string path = Import("hidden.zvsdat", DuplicateMaterialFixture(true));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.That(prefab.GetComponentsInChildren<Renderer>(true).Length, Is.EqualTo(4));
+            Assert.That(prefab.GetComponentsInChildren<Renderer>(true).All(r => !r.enabled), Is.True);
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Count(), Is.Zero);
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            importer.importHiddenMaterials = true;
+            importer.SaveAndReimport();
+            Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>().Count(), Is.EqualTo(1));
+        }
+
         [Test]
         public void ExtractedMaterialsAreIndependentAndRemapsSurviveReimport()
         {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-preview.15 — 2026-12-21
+
+- Skip material generation for source-hidden renderers by default; retain their geometry and hierarchy. Enable Import Hidden Materials to restore their material slots.
+- Merge generated materials with identical tint and shared texture data/dimensions. Preserve distinct explicit external remaps. Disable Merge Equivalent Materials to retain source-material separation.
+- Report visible renderer counts, merged material sources, skipped hidden slots and renderer-to-material bindings; extraction operates on the remaining generated material assets.
+- Add synthetic EditMode regression tests for material sharing and hidden renderers.
+
 ## 0.1.0-preview.14 — 2026-12-21
 
 - Add external editable material extraction and per-source-material remapping in the Material tab. Apply/Revert controls remap changes.

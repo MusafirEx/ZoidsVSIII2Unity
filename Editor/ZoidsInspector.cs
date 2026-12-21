@@ -30,6 +30,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int embeddedAnimations, bankAnimations, ikChains, ikCoveredJoints;
             public int restPoseChangedJoints, inverseBindSamples;
             public int envelopeOwnerSpaceParts, envelopeRootParts, envelopeFallbackParts, remappedMaterials;
+            public int generatedMaterials, mergedMaterialSources, hiddenMaterialSlotsSkipped, visibleRenderers, materialSourceCount;
             public string[] warnings;
         }
 
@@ -141,6 +142,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     {
                         Field("importTextures");
                         Field("shaderOverride");
+                        Field("mergeEquivalentMaterials");
+                        Field("importHiddenMaterials");
                     }
                     if (!Enabled("importGeometry"))
                         EditorGUILayout.HelpBox("Enable Import Geometry in Model to generate meshes and their materials.", MessageType.Info);
@@ -347,6 +350,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
             EditorGUILayout.LabelField("Materials", materials.Length.ToString());
             EditorGUILayout.LabelField("Textures", textures.Length.ToString());
             EditorGUILayout.LabelField("Applied external remaps", (report?.remappedMaterials ?? 0).ToString());
+            if (report != null)
+            {
+                EditorGUILayout.LabelField("Visible renderers", report.visibleRenderers.ToString());
+                EditorGUILayout.LabelField("Merged material sources", report.mergedMaterialSources.ToString());
+                EditorGUILayout.LabelField("Hidden material slots skipped", report.hiddenMaterialSlotsSkipped.ToString());
+            }
             EditorGUILayout.HelpBox("Generated fallback materials remain available. Shader Override and Import Textures do not overwrite external material edits.", MessageType.Info);
             PageControls(ref materialPage, materials.Length);
             foreach (var material in materials.Skip(materialPage * PageSize).Take(PageSize))

@@ -14,7 +14,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         public Material material;
     }
 
-    [ScriptedImporter(9, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
+    [ScriptedImporter(10, new[] { "zvsdat", "zvssc", "zvsmg" }, new[] { "dat", "sc", "mg" })]
     public sealed class ZoidsImporter : ScriptedImporter
     {
         [Tooltip("For voice scripts and missions. HSD archives contain their own layout information.")]
@@ -29,6 +29,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
         [Tooltip("Resolve the original target, IK and expression constraints before building the prefab and its meshes.")]
         public bool resolveRestPose = true;
         public bool importTextures = true;
+        [Tooltip("Share materials with identical generated tint and texture. Explicit different external remaps remain separate.")]
+        public bool mergeEquivalentMaterials = true;
+        [Tooltip("Generate materials for source-hidden renderers, such as collision proxies. Hidden meshes and bones are retained even when disabled.")]
+        public bool importHiddenMaterials = false;
         public Shader shaderOverride;
         [SerializeField] private ZoidsMaterialRemap[] materialRemaps = Array.Empty<ZoidsMaterialRemap>();
 
