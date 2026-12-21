@@ -227,6 +227,38 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return bytes;
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReadsSliderRecordAndMotionTables(bool pc)
+        {
+            var bytes = new byte[0x752];
+            void Word(int offset, int value)
+            {
+                bytes[offset + (pc ? 0 : 1)] = (byte)value;
+                bytes[offset + (pc ? 1 : 0)] = (byte)(value >> 8);
+            }
+            Word(0, 30);
+            bytes[2] = 2;
+            bytes[3] = 1;
+            Word(4, -45);
+            Word(6, 90);
+            Word(0x142, 17);
+            bytes[0x2D2] = 8;
+            bytes[0x39A] = 2;
+            Word(0x702, 18);
+            var r = SliderRecords.Read(bytes, pc ? SourceOrder.ZoidsPC : SourceOrder.GameCube, "test", null);
+            Assert.That(r.decoded, Is.True);
+            Assert.That(r.sliders[0].min, Is.EqualTo(-45));
+            Assert.That(r.sliders[0].max, Is.EqualTo(90));
+            Assert.That(r.sliders[0].joint, Is.EqualTo(2));
+            Assert.That(r.motionIndices[0], Is.EqualTo(17));
+            Assert.That(r.motionFlags[0], Is.EqualTo(8));
+            Assert.That(r.secondaryFlags[0], Is.EqualTo(2));
+            Assert.That(r.frontBaseRate, Is.EqualTo(18));
+            Assert.That(r.vs3Tail.Length, Is.EqualTo(64));
+            Assert.That(SliderRecords.Read(bytes, SourceOrder.Auto, "test", null).decoded, Is.False);
+        }
+
         [Test]
         public void DecodesTxtWhitespaceAndNullSeparators()
         {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.23 — 2026-12-21
+
+- Add native `.p_a` slider and motion parameter reader with model-header byte-order evidence, report Inspector and audit. Preserve raw bytes; do not apply runtime slider values automatically.
+- Add synthetic endian tests.
+
 ## 0.1.0-preview.22 — 2026-12-21
 
 - Add read-only TXT Decoder with UTF-8, UTF-16 BOM and CP932 support, original hex and bounded Console audit. Keep native TXT import and source bytes unchanged.

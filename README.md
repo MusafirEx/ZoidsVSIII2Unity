@@ -3,7 +3,7 @@
 [![Reader tests](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/verify.yml)
 [![Unity API build](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml/badge.svg)](https://github.com/MusafirEx/ZoidsVSIII2Unity/actions/workflows/unity-api.yml)
 
-**0.1.0-preview.22** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
+**0.1.0-preview.23** is an Editor-only UPM package for Unity 2022.3. It reads local Zoids VS III files into ordinary Unity assets. The package includes a synthetic sample. Compatibility with retail files and visual fidelity still need verification.
 
 ## Install via Unity Package Manager (UPM)
 
@@ -55,6 +55,8 @@ For models outside the project, **Import File...** copies `name.dat` and its ban
 The IK solver reads active second-joint RObj bend limits (types 5/6) and applies them in rest pose and sampled clips. Ordinary joint rotation limits (types 1–6) are applied before expressions, and local expression inputs use the original Euler channels rather than decomposed quaternions. Other limit types and game-specific runtime pose overrides are not yet reproduced.
 
 For text files, select a `.txt` and choose **Assets > ZoidsVSIII2Unity > Decode Selected TXT**. The read-only window supports Auto (UTF-8/BOM or CP932 fallback), CP932 and UTF-8. Control bytes are escaped for display, and source hex is available for audit. Original files are never rewritten; custom binary control codes are not interpreted.
+
+Native `.p_a` files under `zoid/mdp` import as read-only slider/motion reports. The matching model header supplies byte-order evidence; otherwise select Source Order. Inspect slider joint indices, rotation/scale limits, motion index/flag tables and raw extension bytes. Audit P_A logs the source bytes and decoded tables. No slider is applied to the model automatically.
 
 ## Format coverage
 
