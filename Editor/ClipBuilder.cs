@@ -47,6 +47,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private static bool IsLink(JointReference r) =>
             r.Active && r.Type == 0x10000000 && r.Target >= 0;
 
+        internal static bool SupportedIKLimit(Joint j, JointReference r) =>
+            JointKind(j) == 2 && r.Active && r.Type == 0x20000000 &&
+            (r.Subtype == 5 || r.Subtype == 6) && !float.IsNaN(r.Limit) && !float.IsInfinity(r.Limit);
+
         private static bool HasLink(Joint j, int subtype)
         {
             foreach (var r in j.References)
@@ -322,7 +326,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     (c.Second >= 0 && (!(l2 > 1e-7f) || float.IsInfinity(l2)))) return false;
 
                 Vector3 pole;
-                if (Average(firstJoint, 3, out Vector3 poleTarget))
+                bool hasPole = Average(firstJoint, 3, out Vector3 poleTarget);
+                if (hasPole)
                     pole = poleTarget - origin;
                 else
                 {
@@ -333,7 +338,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     !Unit(Perpendicular(direction, first.rotation * Vector3.up), out pole) &&
                     !Unit(Perpendicular(direction, Vector3.up), out pole) &&
                     !Unit(Perpendicular(direction, Vector3.forward), out pole)) return false;
-                if (c.FirstHint.Roll != 0)
+                if (hasPole && c.FirstHint.Roll != 0)
                     pole = Quaternion.AngleAxis(c.FirstHint.Roll * Mathf.Rad2Deg * (mirror ? -1 : 1), direction) * pole;
 
                 Vector3 upper = direction, lower = direction;
@@ -348,8 +353,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     if ((c.SecondHint.Flags & 4) != 0) height = -height;
                     if (!Unit(direction * along + pole * height, out upper)) return false;
                     elbow = origin + upper * l1;
-                    Vector3 goal = origin + direction * d;
-                    if (!Unit(goal - elbow, out lower)) return false;
+                    // HSD's second joint aims at the actual effector, not the
+                    // reach-clamped point used for choosing the first segment.
+                    if (!Unit(target - elbow, out lower)) lower = upper;
                     tip = elbow + lower * l2;
                 }
 
@@ -362,6 +368,27 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 Quaternion q2 = Quaternion.identity;
                 if (c.Second >= 0)
                 {
+                    // HSD joint2 limits are signed relative to joint1's Z axis.
+                    // Apply them in source degrees; mirror reverses the angle.
+                    var secondJoint = model.Joints[c.Second];
+                    float minimum = float.NegativeInfinity, maximum = float.PositiveInfinity;
+                    foreach (var r in secondJoint.References)
+                    {
+                        if (!SupportedIKLimit(secondJoint, r)) continue;
+                        if (r.Subtype == 5) minimum = Mathf.Max(minimum, r.Limit);
+                        else maximum = Mathf.Min(maximum, r.Limit);
+                    }
+                    if (minimum <= maximum && (minimum != float.NegativeInfinity || maximum != float.PositiveInfinity))
+                    {
+                        float angle = Vector3.Angle(upper, lower);
+                        if ((c.SecondHint.Flags & 4) == 0) angle = -angle;
+                        float limited = Mathf.Clamp(angle, minimum, maximum);
+                        if (limited != angle)
+                        {
+                            lower = Quaternion.AngleAxis(limited * (mirror ? -1f : 1f), side) * upper;
+                            tip = elbow + lower * l2;
+                        }
+                    }
                     Vector3 x2 = mirror ? -lower : lower;
                     if (!TryAim(x2, Vector3.Cross(side, x2), out q2)) return false;
                 }

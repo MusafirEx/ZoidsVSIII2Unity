@@ -84,6 +84,26 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void AppliesSecondJointBendLimitToRestAndAnimation(bool pc)
+        {
+            string path = Import("limited_ik.zvsdat", Synthetic.WithIK(pc, true));
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            var clip = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().Single();
+            var clone = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var first = clone.transform.Find("Model_00/joint_0000/joint_0002");
+                var second = first.Find("joint_0003");
+                var end = second.Find("joint_0004");
+                Assert.That(Vector3.Distance(first.position, end.position), Is.EqualTo(7).Within(.001f));
+                clip.SampleAnimation(clone, .05f);
+                Assert.That(Vector3.Distance(first.position, end.position), Is.EqualTo(7).Within(.001f));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(clone); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void BakesExpressionScaleFromAnimatedInput(bool pc)
         {
             string path = Import("expression.zvsdat", Synthetic.WithExpression(pc));

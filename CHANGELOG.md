@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-preview.20 — 2026-12-21
+
+- Decode inline RObj rotation limits; honor active second-joint IK bend limits 5/6 in rest pose and baked animation. Aim the second segment toward the actual effector and apply pole roll only when a pole reference exists.
+- Include supported limit counts and values in the model report. Add synthetic limited-chain tests for both binary layouts.
+
 ## 0.1.0-preview.19 — 2026-12-21
 
 - Distinguish catalog records marked 欠番 with no model code from unresolved model lookups. Keep the raw name, bytes and explicit byte-order diagnostic available.

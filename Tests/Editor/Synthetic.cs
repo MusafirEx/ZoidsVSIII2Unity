@@ -43,7 +43,7 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
         }
 
         // A sibling two-segment chain targets the existing animated synthetic joint.
-        internal static byte[] WithIK(bool pc)
+        internal static byte[] WithIK(bool pc, bool limit = false)
         {
             byte[] source = System.Convert.FromBase64String(pc ? ZoidsPC : GameCube);
             int Read(int pos)
@@ -57,12 +57,20 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             int a = size, b = a + jointSize, e = b + jointSize;
             int ra = e + jointSize, rb = ra + descriptorSize, re = rb + descriptorSize;
             int hintA = re + descriptorSize, hintB = hintA + 8;
-            int extra = hintB + 8 - size;
+            int limitRef = hintB + 8;
+            int extra = limitRef + (limit ? descriptorSize : 0) - size;
             int target = pc ? 32 : 64, refOffset = pc ? 0x58 : 0x3c;
             int payload = pc ? 16 : 8;
             int[] slots = { target + 3 * ptr, a + 2 * ptr, b + 2 * ptr, a + refOffset,
                 b + refOffset, e + refOffset, ra + payload, rb + payload, re + payload };
             int[] addresses = { a, b, e, ra, rb, re, hintA, hintB, target };
+            if (limit)
+            {
+                System.Array.Resize(ref slots, slots.Length + 1);
+                System.Array.Resize(ref addresses, addresses.Length + 1);
+                slots[slots.Length - 1] = rb;
+                addresses[addresses.Length - 1] = limitRef;
+            }
             var bytes = new byte[source.Length + extra + slots.Length * 4];
             void Put(int pos, int value)
             {
@@ -87,6 +95,11 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             Put(32 + re + ptr, unchecked((int)0x90000001));
             Put(32 + hintA, 0x40400000); // length 3
             Put(32 + hintB, 0x40800000); // length 4
+            if (limit)
+            {
+                Put(32 + limitRef + ptr, unchecked((int)0xA0000005));
+                Put(32 + limitRef + payload, 0); // minimum bend angle 0 degrees
+            }
             Put(0, bytes.Length); Put(4, size + extra); Put(8, count + slots.Length);
             return bytes;
         }

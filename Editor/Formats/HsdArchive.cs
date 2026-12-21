@@ -173,7 +173,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
     internal sealed class JointReference
     {
         internal int Flags, Address, Target = -1;
-        internal float Length, Roll;
+        internal float Length, Roll, Limit;
         internal byte[] Code;
         internal readonly List<ExpressionInput> Inputs = new List<ExpressionInput>();
         internal int Type => Flags & 0x70000000;
@@ -423,6 +423,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
                             int address = Pointer(payload);
                             if (model.ByAddress.TryGetValue(address, out int target)) reference.Target = target;
                             else Warn(joint.Name + " has an unresolved joint reference.");
+                        }
+                        else if (reference.Type == 0x20000000)
+                        {
+                            // RObj limit is an inline float, not a relocated pointer.
+                            // Rotation subtypes 1–6 are stored in degrees.
+                            reference.Limit = Data.F32(payload);
                         }
                         else if (reference.Type == 0x30000000)
                         {
