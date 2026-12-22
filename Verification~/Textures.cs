@@ -6,6 +6,20 @@ internal static partial class Program
 {
     // Reference values from gxt_decode (ZoidsPC 8aa3c2cd), with rows reversed for Unity.
     // The non-aligned extent exercises both partial blocks and multiple tile columns.
+    static void TplTextures()
+    {
+        var bytes = Synthetic.RedTpl();
+        var decoded = TplReader.Read(bytes);
+        Check(decoded.Length == 1 && decoded[0].Width == 2 && decoded[0].Height == 2 &&
+            decoded[0].Format == 4 && decoded[0].Pixels.Length == 16, "TPL descriptor");
+        for (int i = 0; i < 16; i += 4)
+            Check(decoded[0].Pixels[i] == 255 && decoded[0].Pixels[i + 1] == 0 &&
+                decoded[0].Pixels[i + 2] == 0 && decoded[0].Pixels[i + 3] == 255, "TPL RGB565 red");
+        Reject(() => TplReader.Read(new byte[12]), "TPL magic");
+        Put(bytes, 28, 90);
+        Reject(() => TplReader.Read(bytes), "TPL truncated texture");
+    }
+
     static void Textures(bool pc)
     {
         int[] formats = { 0,1,2,3,4,5,6,8,9,10,14 };

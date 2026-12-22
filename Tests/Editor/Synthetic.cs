@@ -3,6 +3,20 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
 {
     internal static class Synthetic
     {
+        internal static byte[] RedTpl()
+        {
+            var bytes = new byte[96];
+            void Put(int p, int value, int width = 4)
+            {
+                for (int i = 0; i < width; i++) bytes[p + width - 1 - i] = (byte)(value >> (8 * i));
+            }
+            Put(0, 0x0020AF30); Put(4, 1); Put(8, 12);
+            Put(12, 20); Put(16, 0);
+            Put(20, 2, 2); Put(22, 2, 2); Put(24, 4); Put(28, 64);
+            for (int p = 64; p < 96; p += 2) Put(p, 0xf800, 2);
+            return bytes;
+        }
+
         // Add a sibling to the animated control joint, with an active cross-branch
         // position reference. This is wholly synthetic, not game data.
         internal static byte[] WithReference(bool pc)

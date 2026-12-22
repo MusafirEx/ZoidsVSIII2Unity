@@ -48,6 +48,33 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return s;
         }
 
+        internal byte[] Pixels(int start, int width, int height, int fmt, int palette = -1)
+        {
+            Require(width > 0 && width <= 4096 && height > 0 && height <= 4096, "Invalid texture dimensions.");
+            Require((fmt >= 0 && fmt <= 6) || (fmt >= 8 && fmt <= 10) || fmt == 14, "Unknown GX texture format.");
+            bool indexed = fmt >= 8 && fmt <= 10;
+            var key = (start, width, height, fmt, indexed ? palette : -1);
+            if (decodedTextures.TryGetValue(key, out byte[] cached)) return cached;
+
+            int pal = 0, palFmt = 0, entries = 0;
+            if (indexed)
+            {
+                Require(palette >= 0, "Missing texture palette.");
+                pal = Required(palette);
+                palFmt = Data.I32(palette + ptr);
+                entries = Data.U16(palette + ptr + 8);
+                Require(palFmt >= 0 && palFmt <= 2, "Invalid palette type.");
+                gx.Check(pal, 2 * entries);
+            }
+            var result = GxPixelDecoder.Decode(gx, start, width, height, fmt, pal, palFmt, entries, Warn, ref pixelsLeft);
+            decodedTextures.Add(key, result);
+            return result;
+        }
+
+    }
+
+    internal static class GxPixelDecoder
+    {
         private struct Pixel
         {
             internal byte R, G, B, A;
@@ -81,7 +108,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             }
         }
 
-        private Pixel Cmpr(int tile, int x, int y)
+        private static Pixel Cmpr(BinaryData gx, int tile, int x, int y)
         {
             int block = tile + ((y >> 2) * 2 + (x >> 2)) * 8;
             int first = gx.U16(block), second = gx.U16(block + 2);
@@ -96,23 +123,15 @@ namespace MusafirEx.ZoidsVSIII2Unity
             return b;
         }
 
-        // GX block order is top-down. Write bottom-up RGBA for Texture2D.LoadRawTextureData.
-        internal byte[] Pixels(int start, int width, int height, int fmt, int palette = -1)
+        // GX block order is top-down. Write bottom-up RGBA for Unity.
+        internal static byte[] Decode(BinaryData gx, int start, int width, int height, int fmt,
+            int pal, int palFmt, int entries, Action<string> warn, ref int pixelsLeft)
         {
             Require(width > 0 && width <= 4096 && height > 0 && height <= 4096, "Invalid texture dimensions.");
             Require((fmt >= 0 && fmt <= 6) || (fmt >= 8 && fmt <= 10) || fmt == 14, "Unknown GX texture format.");
-            bool indexed = fmt >= 8 && fmt <= 10;
-            var key = (start, width, height, fmt, indexed ? palette : -1);
-            if (decodedTextures.TryGetValue(key, out byte[] cached)) return cached;
-
-            int pal = 0, palFmt = 0, entries = 0;
-            if (indexed)
+            if (fmt >= 8 && fmt <= 10)
             {
-                Require(palette >= 0, "Missing texture palette.");
-                pal = Required(palette);
-                palFmt = Data.I32(palette + ptr);
-                entries = Data.U16(palette + ptr + 8);
-                Require(palFmt >= 0 && palFmt <= 2, "Invalid palette type.");
+                Require(entries > 0 && entries <= 16384 && palFmt >= 0 && palFmt <= 2, "Invalid palette.");
                 gx.Check(pal, 2 * entries);
             }
             int th = fmt == 0 || fmt == 8 || fmt == 14 ? 8 : 4;
@@ -141,7 +160,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         v = Pixel.Gray((raw & 15) * 17, (raw >> 4) * 17); break;
                     case 3: case 4: case 5: v = Pixel.Color(gx.U16(t), fmt - 3); break;
                     case 6: v = new Pixel(gx.U8(t + 1), gx.U8(t + 32), gx.U8(t + 33), gx.U8(t)); break;
-                    case 14: v = Cmpr(tile, x % 8, y % 8); break;
+                    case 14: v = Cmpr(gx, tile, x % 8, y % 8); break;
                     default:
                         int idx = fmt == 8 ? (gx.U8(tile + (i >> 1)) >> ((1 - (i & 1)) * 4) & 15)
                             : fmt == 9 ? gx.U8(tile + i) : gx.U16(t) & 0x3fff;
@@ -152,9 +171,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 int dst = ((height - 1 - y) * width + x) * 4;
                 result[dst] = v.R; result[dst + 1] = v.G; result[dst + 2] = v.B; result[dst + 3] = v.A;
             }
-            if (badIndex) Warn("Out-of-range palette indices were made transparent.");
+            if (badIndex) warn?.Invoke("Out-of-range palette indices were made transparent.");
             pixelsLeft -= pixelCount;
-            decodedTextures.Add(key, result);
             return result;
         }
     }

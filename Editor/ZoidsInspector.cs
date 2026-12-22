@@ -28,6 +28,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private sealed class InspectionReport
         {
             public string layout, bankPath, envelopeSpace;
+            public string textureSource, textureStatus, texturePath, textureTarget;
             public bool paired, bankAvailable;
             public int models, joints, meshes, triangles, textures, animations;
             public int embeddedAnimations, bankAnimations, ikChains, ikCoveredJoints;
@@ -51,7 +52,11 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(24));
                 EditorGUILayout.Space();
                 DrawModelSettings();
-                if (tab == 3) MaterialRemaps(path);
+                if (tab == 3)
+                {
+                    TextureSettings(path);
+                    MaterialRemaps(path);
+                }
             }
             else Field("sourceOrder");
 
@@ -88,7 +93,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                         case 0: ModelView(path, root, assets); break;
                         case 1: RigView(root); break;
                         case 2: AnimationView(path, assets); break;
-                        case 3: MaterialView(assets); break;
+                        case 3: MaterialView(assets); if (GUILayout.Button("Preview Model and Animations")) ZoidsPreview.Open(path); break;
                     }
                     EditorGUILayout.Space();
                     if (GUILayout.Button("Audit Model and Animation Bindings")) ImportMenu.Audit(path);
@@ -299,6 +304,45 @@ namespace MusafirEx.ZoidsVSIII2Unity
             entry.FindPropertyRelative("material").objectReferenceValue = replacement;
         }
 
+        private void TextureSettings(string path)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Texture Selection", EditorStyles.boldLabel);
+            using (new EditorGUI.DisabledScope(!Enabled("importGeometry") || !Enabled("importTextures")))
+            {
+                Field("textureSource");
+                var source = (ZoidsTextureSource)serializedObject.FindProperty("textureSource").enumValueIndex;
+                if (source == ZoidsTextureSource.Embedded) return;
+                if (source == ZoidsTextureSource.TplVariant)
+                {
+                    var variant = serializedObject.FindProperty("textureVariant");
+                    string[] found = TextureVariants.Find(path).Keys.ToArray();
+                    if (found.Length == 0)
+                        EditorGUILayout.HelpBox("No matching variants in the nearest all_tex folder.", MessageType.Warning);
+                    // Preserve missing choices instead of silently switching the selected skin.
+                    string currentChoice = string.IsNullOrEmpty(variant.stringValue) ? "A" : variant.stringValue;
+                    string[] choices = found.Contains(currentChoice) ? found : new[] { currentChoice }.Concat(found).ToArray();
+                    string[] labels = choices.Select(v => found.Contains(v) ? "Variant " + v : v + " (missing)").ToArray();
+                    int index = System.Array.IndexOf(choices, currentChoice);
+                    int next = EditorGUILayout.Popup("Texture Variant", index, labels);
+                    if (next >= 0 && next < choices.Length) variant.stringValue = choices[next];
+                }
+                else Field("customTexture");
+
+                var target = serializedObject.FindProperty("textureTarget");
+                string selected = target.stringValue ?? "";
+                string[] names = AssetDatabase.LoadAllAssetsAtPath(path).OfType<Material>()
+                    .Select(m => m.name).Distinct().OrderBy(n => n).ToArray();
+                if (selected.Length > 0 && !names.Contains(selected))
+                    names = new[] { selected }.Concat(names).ToArray();
+                string[] values = new[] { "" }.Concat(names).ToArray();
+                string[] display = new[] { "Auto (unique largest compatible texture)" }.Concat(names).ToArray();
+                int picked = EditorGUILayout.Popup("Target Material", System.Array.IndexOf(values, selected), display);
+                if (picked >= 0 && picked < values.Length) target.stringValue = values[picked];
+                EditorGUILayout.HelpBox("The selection replaces the shared atlas of the target material. Other textures, UVs and rig are unchanged. External material remaps override generated materials. Click Apply to update the preview.", MessageType.Info);
+            }
+        }
+
         private void MaterialRemaps(string path)
         {
             EditorGUILayout.Space();
@@ -358,6 +402,9 @@ namespace MusafirEx.ZoidsVSIII2Unity
             EditorGUILayout.LabelField("Applied external remaps", (report?.remappedMaterials ?? 0).ToString());
             if (report != null)
             {
+                if (!string.IsNullOrEmpty(report.textureStatus)) EditorGUILayout.HelpBox(report.textureStatus, report.textureStatus.StartsWith("Embedded fallback") ? MessageType.Warning : MessageType.Info);
+                if (!string.IsNullOrEmpty(report.texturePath)) EditorGUILayout.LabelField("Texture source", report.texturePath, EditorStyles.wordWrappedLabel);
+                if (!string.IsNullOrEmpty(report.textureTarget)) EditorGUILayout.LabelField("Texture target", report.textureTarget);
                 EditorGUILayout.LabelField("Visible renderers", report.visibleRenderers.ToString());
                 EditorGUILayout.LabelField("Merged material sources", report.mergedMaterialSources.ToString());
                 EditorGUILayout.LabelField("Hidden material slots skipped", report.hiddenMaterialSlotsSkipped.ToString());

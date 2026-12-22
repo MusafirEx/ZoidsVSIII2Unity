@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.24 — 2026-12-22
+
+- Import standalone GX TPL containers as Texture2D assets using the existing GX pixel decoder.
+- Add Embedded, TPL Variant and Custom Texture sources, automatic variant discovery and optional target material to the Material tab. Preserve other texture groups and existing material remaps.
+- Add synthetic TPL decoding, malformed input and texture selection regression tests.
+
 ## 0.1.0-preview.23 — 2026-12-21
 
 - Add native `.p_a` slider and motion parameter reader with model-header byte-order evidence, report Inspector and audit. Preserve raw bytes; do not apply runtime slider values automatically.

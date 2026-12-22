@@ -34,6 +34,46 @@ namespace MusafirEx.ZoidsVSIII2Unity.Tests
             return path;
         }
 
+        [Test]
+        public void TplVariantAndCustomPngKeepModelMaterialsAndAnimations()
+        {
+            AssetDatabase.CreateFolder(folder, "all_tex");
+            string tpl = Import("all_tex/skin_B.tpl", Synthetic.RedTpl());
+            var image = AssetDatabase.LoadAssetAtPath<Texture2D>(tpl);
+            Assert.That(image, Is.Not.Null);
+            Assert.That(image.GetPixel(0, 0).r, Is.EqualTo(1f).Within(.01f));
+
+            string path = Import("skin.zvsdat", Convert.FromBase64String(Synthetic.GameCube));
+            var assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            int materials = assets.OfType<Material>().Count(), clips = assets.OfType<AnimationClip>().Count();
+            var importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            importer.textureSource = ZoidsTextureSource.TplVariant;
+            importer.textureVariant = "B";
+            importer.SaveAndReimport();
+            assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            Assert.That(assets.OfType<Material>().Count(), Is.EqualTo(materials));
+            Assert.That(assets.OfType<AnimationClip>().Count(), Is.EqualTo(clips));
+            var pixel = assets.OfType<Texture2D>().Single().GetPixel(1, 0);
+            Assert.That(pixel.r, Is.EqualTo(1f).Within(.01f));
+            Assert.That(pixel.g, Is.EqualTo(0f).Within(.01f));
+            Assert.That(pixel.b, Is.EqualTo(0f).Within(.01f));
+
+            var png = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            png.SetPixels(new[] { Color.blue, Color.blue, Color.blue, Color.blue });
+            png.Apply();
+            string pngPath = Import("custom.png", png.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(png);
+            importer = (ZoidsImporter)AssetImporter.GetAtPath(path);
+            importer.textureSource = ZoidsTextureSource.CustomTexture;
+            importer.customTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(pngPath);
+            importer.SaveAndReimport();
+            assets = AssetDatabase.LoadAllAssetsAtPath(path);
+            Assert.That(assets.OfType<Material>().Count(), Is.EqualTo(materials));
+            Assert.That(assets.OfType<AnimationClip>().Count(), Is.EqualTo(clips));
+            Assert.That(assets.OfType<Material>().Any(m => m.GetTexturePropertyNames().Any(n =>
+                m.GetTexture(n) && AssetDatabase.GetAssetPath(m.GetTexture(n)) == pngPath)), Is.True);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BakesPositionReferenceAcrossSiblingBranches(bool pc)

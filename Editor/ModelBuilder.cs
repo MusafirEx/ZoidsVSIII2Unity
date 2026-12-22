@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -31,6 +32,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             public int remappedMaterials, generatedMaterials, mergedMaterialSources, hiddenMaterialSlotsSkipped;
             public int visibleRenderers, materialSourceCount;
             public string[] materialBindings;
+            public string textureSource, textureStatus, texturePath, textureTarget;
             public string[] referenceDetails;
             public string[] warnings;
         }
@@ -50,6 +52,8 @@ namespace MusafirEx.ZoidsVSIII2Unity
         private readonly List<string> materialBindings = new List<string>();
         private readonly Dictionary<int, string> materialIds = new Dictionary<int, string>();
         private readonly Dictionary<byte[], Texture2D> textures = new Dictionary<byte[], Texture2D>();
+        private byte[] targetPixels, variantPixels;
+        private Texture2D customImage;
         private readonly ClipBuilder clips;
         private readonly Matrix4x4 conversion;
 
@@ -71,6 +75,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             report.bankAvailable = bankAvailable;
             report.symbols = archive.Symbols;
             report.relocations = archive.Relocations;
+            PrepareTexture();
             var root = new GameObject(name);
             ctx.AddObjectToAsset("model", root);
             ctx.SetMainObject(root);
@@ -438,6 +443,84 @@ namespace MusafirEx.ZoidsVSIII2Unity
             report.triangles += faces.Length / 3;
         }
 
+        private void PrepareTexture()
+        {
+            report.textureSource = options.textureSource.ToString();
+            report.textureStatus = "Embedded textures";
+            if (!options.importGeometry || !options.importTextures)
+            {
+                report.textureStatus = "Texture selection disabled with geometry or texture import";
+                return;
+            }
+            if (options.textureSource == ZoidsTextureSource.Embedded) return;
+            try
+            {
+                SurfaceData replacement = null;
+                Texture2D custom = null;
+                if (options.textureSource == ZoidsTextureSource.TplVariant)
+                {
+                    string path = TextureVariants.PathFor(ctx.assetPath, options.textureVariant);
+                    report.texturePath = path;
+                    ctx.DependsOnSourceAsset(path);
+                    var images = TplReader.Read(BinaryData.Load(path), archive.Warn);
+                    BinaryData.Require(images.Length == 1, "Variant must contain exactly one image. Use a custom Texture2D for multi-image TPL.");
+                    replacement = images[0];
+                }
+                else
+                {
+                    custom = options.customTexture;
+                    BinaryData.Require(custom, "Select a custom Texture2D.");
+                    string path = AssetDatabase.GetAssetPath(custom);
+                    BinaryData.Require(!string.IsNullOrEmpty(path) && path != ctx.assetPath && !ZoidsImporter.IsModelPath(path),
+                        "Custom Texture2D must be an independent asset, not a sub-asset of this model.");
+                    ctx.DependsOnArtifact(path);
+                    report.texturePath = path;
+                }
+
+                // Only consider textures used on visible, UV-mapped geometry. An explicit
+                // material ID overrides the automatic largest-unique-atlas decision.
+                var candidates = new Dictionary<byte[], (int address, SurfaceData surface)>();
+                foreach (var model in archive.Models)
+                foreach (var part in model.Parts)
+                {
+                    if (!part.HasUv || part.Triangles.Count == 0 ||
+                        (model.Joints[part.Owner].Flags & 0x10) != 0) continue;
+                    if (!archive.Materials.TryGetValue(part.Material, out SurfaceData surface) || surface.Pixels == null) continue;
+                    if (!string.IsNullOrEmpty(options.textureTarget) && MaterialId(part.Material) != options.textureTarget) continue;
+                    if (replacement != null && (surface.Width != replacement.Width || surface.Height != replacement.Height ||
+                        surface.Format != replacement.Format)) continue;
+                    if (!candidates.ContainsKey(surface.Pixels))
+                        candidates.Add(surface.Pixels, (part.Material, surface));
+                }
+
+                SurfaceData chosen = null;
+                int largest = 0, ties = 0, address = -1;
+                foreach (var candidate in candidates.Values)
+                {
+                    int size = candidate.surface.Width * candidate.surface.Height;
+                    if (size > largest)
+                    {
+                        largest = size; ties = 1; chosen = candidate.surface; address = candidate.address;
+                    }
+                    else if (size == largest) ties++;
+                }
+                BinaryData.Require(chosen != null, "No compatible visible texture target. Select another variant or target material.");
+                BinaryData.Require(ties == 1, "Several equally sized texture groups match. Select an explicit target material.");
+                targetPixels = chosen.Pixels;
+                variantPixels = replacement?.Pixels;
+                customImage = custom;
+                report.textureTarget = MaterialId(address);
+                report.textureStatus = "Applied to selected texture group (external material remaps take precedence)";
+                if (custom && (long)custom.width * chosen.Height != (long)custom.height * chosen.Width)
+                    archive.Warn("Custom texture aspect ratio differs from the source atlas.");
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                report.textureStatus = "Embedded fallback: " + ex.Message;
+                archive.Warn(report.textureStatus);
+            }
+        }
+
         private static string MaterialId(int address) => address < 0 ? "Default" : $"Material_{address:X}";
 
         private Material GetMaterial(int address)
@@ -474,12 +557,13 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 {
                     image = new Texture2D(src.Width, src.Height, TextureFormat.RGBA32, true) { name = id + "_Texture" };
                     // The decoder supplies mip level zero only; Unity generates the remaining levels in Apply.
-                    image.SetPixelData(src.Pixels, 0);
+                    image.SetPixelData(ReferenceEquals(src.Pixels, targetPixels) && variantPixels != null ? variantPixels : src.Pixels, 0);
                     image.Apply(true, false);
                     ctx.AddObjectToAsset(image.name, image);
                     textures.Add(src.Pixels, image);
                     report.textures++;
                 }
+                if (ReferenceEquals(src.Pixels, targetPixels) && customImage) image = customImage;
                 foreach (string property in new[] { "_BaseMap", "_BaseColorMap", "_MainTex" })
                     if (material.HasProperty(property)) material.SetTexture(property, image);
             }

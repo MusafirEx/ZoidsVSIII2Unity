@@ -65,6 +65,7 @@ internal static partial class Program
         Packets();
         Textures(false);
         Textures(true);
+        TplTextures();
         Samples();
         Reject(() => Mission.Read(new byte[0x321c], SourceOrder.Auto), "ambiguous order");
         Reject(() => Mission.Read(new byte[4], SourceOrder.GameCube), "truncated mission");
