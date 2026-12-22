@@ -264,10 +264,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
     {
         public string layout, orderEvidence, rawHex;
         public int idpId = -1;
-        public string catalogPath, catalogName, catalogModel, catalogModelPath, catalogStatus;
-        public string catalogPrimaryName, catalogAlternateName, catalogPrimaryHex, catalogAlternateHex, catalogEncoding;
+        public string catalogPath = null, catalogName = null, catalogModel = null, catalogModelPath = null, catalogStatus = null;
+        public string catalogPrimaryName = null, catalogAlternateName = null, catalogPrimaryHex = null, catalogAlternateHex = null, catalogEncoding = null;
         public int byteLength;
-        public bool decoded, hasVs3Extension, catalogUnusedSlot;
+        public bool decoded, hasVs3Extension, catalogUnusedSlot = false;
         public PrmWord[] words;
 
         internal static bool IsSizeSupported(long size) => size >= 0x310 && size <= 65536;
