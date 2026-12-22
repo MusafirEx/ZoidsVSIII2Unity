@@ -52,19 +52,27 @@ internal static partial class Program
 
     static void Catalogs(bool pc)
     {
-        var zoids = new byte[CatalogReader.UnitSize * 2];
+        var zoids = new byte[CatalogReader.UnitSize * 4];
         var parts = new byte[CatalogReader.PartSize * 2];
         var bullets = new byte[CatalogReader.ProjectileSize * 2];
         var pilot = new byte[CatalogReader.PilotSize];
         var effect = new byte[CatalogReader.EffectSize];
         int z = CatalogReader.UnitSize, p = CatalogReader.PartSize, b = CatalogReader.ProjectileSize;
         zoids[z + 0x48] = (byte)'x';
+        byte[] reserved = { 0x81, 0xA1, 0x8C, 0x87, 0x94, 0xD4, 0x81, 0xA1 };
+        Array.Copy(reserved, 0, zoids, z * 2, reserved.Length);
+        zoids[z * 2 + 0x48] = (byte)'r';
+        byte[] placeholder = { 0x83, 0x5D, 0x83, 0x43, 0x83, 0x68, 0x95, 0xE5, 0x8F, 0x57, 0x92, 0x86 };
+        Array.Copy(placeholder, 0, zoids, z * 3, placeholder.Length);
+        zoids[z * 3 + 0x48] = (byte)'t';
         parts[p + 0x33] = (byte)'P';
         parts[p + 0x48] = (byte)'w';
         bullets[b] = (byte)'b';
         pilot[0] = (byte)'T';
         Put(zoids, z + 0x74, 1, pc, 2);
         Put(zoids, z + 0x88, 7, pc, 2);
+        Put(zoids, z + 0x84, 1, pc, 2);
+        Put(zoids, z + 0x98, 10, pc, 2);
         Put(zoids, z + 0x86, -1, pc, 2);
         Put(zoids, z + 0x9C, 9, pc, 2);
         Put(zoids, z + 0x9E, 1, pc, 2);
@@ -81,15 +89,27 @@ internal static partial class Program
         SourceOrder order = pc ? SourceOrder.ZoidsPC : SourceOrder.GameCube;
         var db = CatalogReader.Read(zoids, parts, bullets, pilot, effect, order);
         var unit = db.zoids[1];
-        Check(db.zoids.Length == 2 && db.zoids[0].empty && unit.id == 1 && unit.modelCode == "x", "catalog row IDs");
-        Check(unit.defaultParts[0].active && unit.defaultParts[0].mountSlot == 7 && unit.defaultParts[9].partId == -1, "paired part/mount IDs");
+        Check(db.zoids.Length == 4 && db.zoids[0].empty && unit.id == 1 && unit.modelCode == "x", "catalog row IDs");
+        Check(unit.defaultParts[0].hasValidMount && unit.defaultParts[0].mountSlot == 7 && unit.defaultParts[9].partId == -1, "paired part/mount IDs");
         Check(unit.superAttackSlot == 9 && unit.superAttackPartId == 1 && unit.defaultColor == 2 &&
             unit.weaponPoints[0] == 4 && unit.mountParts[0] == 1, "unit metadata offsets");
         var part = db.FindPart(unit.defaultParts[0].partId);
-        Check(part != null && part.englishName == "P" && part.power == 99 && part.compatibleZoidIds[0] == 1 &&
+        Check(part != null && part.alternateName == "P" && part.englishName == "" && part.power == 99 && part.compatibleZoidIds[0] == 1 &&
             part.bulletIds[1] == -1, "part lookup and signed fields");
         Check(db.FindProjectile(part.bulletIds[0]).damage == 123 && db.FindProjectile(-1) == null &&
             db.FindPart(99) == null, "projectile lookup and bounds");
+        Check(db.schemaVersion == 2 && db.zoids[2].reserved && db.zoids[2].recordStatus == "reservedWithModel" &&
+            db.zoids[3].placeholder && db.zoids[3].recordStatus == "placeholder", "raw name marker classification");
+        Check(unit.defaultParts[0].selectedByDefaultRule && unit.defaultParts[0].mountGroupStatus == "matched" &&
+            unit.defaultParts[0].mountGroupIndices[0] == 0, "resolved standard mount");
+        Check(unit.defaultParts[8].hasValidMount && !unit.defaultParts[8].selectedByDefaultRule &&
+            db.validation.optionNotSelected == 1, "option requires point flag");
+        Check(part.bulletReferenceStatus[0] == "resolved" && part.bulletReferenceStatus[1] == "notPositive",
+            "reference status");
+        Put(zoids, z + 0xBC, 1, pc, 2);
+        var selectedOption = CatalogReader.Read(zoids, parts, bullets, pilot, effect, order);
+        Check(selectedOption.zoids[1].defaultParts[8].selectedByDefaultRule && selectedOption.validation.optionSelections == 1,
+            "option flag selects candidate");
         Check(db.pilots[0].meleePowerBonus == -3 && db.effects[0].wordsAt08[2] == 55, "optional tables");
         Check(CatalogReader.Read(zoids, parts, bullets, null, null, order).pilots.Length == 0, "optional catalogs absent");
         Reject(() => CatalogReader.Read(new byte[3], parts, bullets, null, null, order), "invalid catalog size");

@@ -118,11 +118,12 @@ namespace MusafirEx.ZoidsVSIII2Unity
                     ReadTable("n_Bullet.dat", CatalogReader.ProjectileSize, false),
                     ReadTable("n_Person.dat", CatalogReader.PilotSize, true),
                     ReadTable("n_Effect.dat", CatalogReader.EffectSize, true), order);
-                int unresolved = database.zoids.Where(z => !z.reserved && !z.empty)
-                    .Sum(z => z.defaultParts.Count(p => p.active && database.FindPart(p.partId) == null));
-                status = $"Read {database.sourceOrder}: {database.zoids.Length} unit slots, {database.parts.Length} part slots, " +
-                    $"{database.projectiles.Length} projectiles, {database.pilots.Length} pilots, {database.effects.Length} effects. " +
-                    $"Unresolved active default part references: {unresolved}. Optional missing tables are empty.";
+                var v = database.validation;
+                status = $"Read {database.sourceOrder}: {v.unitRows} unit slots ({v.namedModelUnits} named/model-coded, " +
+                    $"{v.reservedUnits} reserved, {v.placeholderUnits} placeholder, {v.namedNoModelUnits} no model), " +
+                    $"{v.partRows} parts, {v.projectileRows} projectiles, {v.pilotRows} pilots, {v.effectRows} effects. " +
+                    $"Unresolved part references: {v.unresolvedDefaultPartReferences}; projectile references: {v.unresolvedProjectileReferences}; " +
+                    $"missing mount-group mappings: {v.missingMountGroupMappings}. Default selection is not runtime equipment.";
                 selectedId = -1; page = 0; listScroll = detailScroll = Vector2.zero;
                 Debug.Log("[Zoids Catalog] " + status);
             }
@@ -173,7 +174,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             if (nextTab != tab) { tab = nextTab; selectedId = -1; page = 0; query = ""; listScroll = detailScroll = Vector2.zero; }
             EditorGUILayout.BeginHorizontal();
             string search = EditorGUILayout.TextField("Search ID / Name / Model", query);
-            bool includeEmpty = GUILayout.Toggle(showEmpty, "Show empty / reserved");
+            bool includeEmpty = GUILayout.Toggle(showEmpty, "Show all records");
             EditorGUILayout.EndHorizontal();
             if (search != query || includeEmpty != showEmpty)
             { query = search; showEmpty = includeEmpty; page = 0; selectedId = -1; }
@@ -198,9 +199,10 @@ namespace MusafirEx.ZoidsVSIII2Unity
             EditorGUILayout.EndHorizontal();
         }
 
-        private static string Display(string english, string name, string code) =>
-            !string.IsNullOrEmpty(english) ? english + "  [" + code + "]" :
-            !string.IsNullOrEmpty(name) ? name + "  [" + code + "]" : string.IsNullOrEmpty(code) ? "(empty)" : code;
+        private static string Display(string primary, string alternate, string code) =>
+            (string.IsNullOrEmpty(primary) ? "(no primary name)" : primary) +
+            (string.IsNullOrEmpty(alternate) ? "" : " / " + alternate) +
+            (string.IsNullOrEmpty(code) ? "" : " [" + code + "]");
 
         private bool Matches(int id, string name) => string.IsNullOrWhiteSpace(query) ||
             id.ToString().IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -213,17 +215,18 @@ namespace MusafirEx.ZoidsVSIII2Unity
             {
                 case 0:
                     foreach (var z in database.zoids)
-                        if (showEmpty || (!z.empty && !z.reserved)) yield return (z.id, Display(z.englishName, z.name, z.modelCode));
+                        if (showEmpty || z.recordStatus == "namedModel") yield return (z.id, Display(z.primaryName, z.alternateName, z.modelCode) +
+                            (z.recordStatus == "namedModel" ? "" : " (" + z.recordStatus + ")"));
                     break;
                 case 1:
                     foreach (var p in database.parts)
-                        if (showEmpty || !p.empty) yield return (p.id, Display(p.englishName, p.name, p.modelCode));
+                        if (showEmpty || !p.empty) yield return (p.id, Display(p.primaryName, p.alternateName, p.modelCode));
                     break;
                 case 2:
                     foreach (var p in database.projectiles) yield return (p.id, p.modelCode);
                     break;
                 case 3:
-                    foreach (var p in database.pilots) yield return (p.id, p.name);
+                    foreach (var p in database.pilots) yield return (p.id, p.primaryName);
                     break;
                 case 4:
                     foreach (var e in database.effects) yield return (e.id, e.code);
@@ -242,7 +245,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
             var part = database.FindPart(id);
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(label, part == null ? $"ID {id} (unassigned / unresolved)" :
-                $"#{id:D3} {Display(part.englishName, part.name, part.modelCode)}");
+                $"#{id:D3} {Display(part.primaryName, part.alternateName, part.modelCode)}");
             if (part != null && GUILayout.Button("Open", GUILayout.Width(50))) Jump(1, id);
             EditorGUILayout.EndHorizontal();
         }
@@ -265,13 +268,15 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 case 0:
                     if (selectedId >= database.zoids.Length) return;
                     var unit = database.zoids[selectedId]; record = unit;
-                    EditorGUILayout.LabelField(Display(unit.englishName, unit.name, unit.modelCode), EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField(Display(unit.primaryName, unit.alternateName, unit.modelCode), EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("Record status", unit.recordStatus);
                     EditorGUILayout.LabelField("Health / Armor / Speed", $"{unit.health} / {unit.armor} / {unit.speed}");
                     EditorGUILayout.LabelField("Default color ID", unit.defaultColor.ToString());
                     EditorGUILayout.LabelField("Default parts (source index / mount slot)", EditorStyles.boldLabel);
                     foreach (var mount in unit.defaultParts)
-                        if (showEmpty || mount.active)
-                            PartLink($"{mount.index} / slot {mount.mountSlot}" + (mount.index >= 8 ? " (option)" : ""), mount.partId);
+                        if (showEmpty || mount.hasValidMount)
+                            PartLink($"{mount.index} / slot {mount.mountSlot}" +
+                                (mount.index < 8 ? " (standard)" : mount.selectedByDefaultRule ? " (option selected)" : " (option inactive)"), mount.partId);
                     EditorGUILayout.LabelField("Special attack mount", unit.superAttackSlot.ToString());
                     PartLink("Special attack part", unit.superAttackPartId);
                     EditorGUILayout.LabelField("Mount group parts", EditorStyles.boldLabel);
@@ -288,7 +293,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
                 case 1:
                     if (selectedId >= database.parts.Length) return;
                     var item = database.parts[selectedId]; record = item;
-                    EditorGUILayout.LabelField(Display(item.englishName, item.name, item.modelCode), EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField(Display(item.primaryName, item.alternateName, item.modelCode), EditorStyles.boldLabel);
                     EditorGUILayout.LabelField("Power / Range / Ammo", $"{item.power} / {item.range} / {item.ammo}");
                     EditorGUILayout.LabelField("Rate (raw) / Category", $"{item.rate} / {item.category}");
                     foreach (int projectile in item.bulletIds) ProjectileLink(projectile);

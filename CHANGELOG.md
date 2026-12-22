@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.26 — 2026-12-22
+
+- Catalog schema v2 preserves original names separately from future English translation, identifies reserved/placeholder rows from raw CP932 markers, and distinguishes valid mount pairs from default selection rules.
+- Add per-reference status, all matching mount groups, and a validation summary covering default parts, special attack parts, projectiles, compatibility and effects. No runtime bone mapping is inferred.
+- Add synthetic regression tests for both source byte orders and option flags.
+
 ## 0.1.0-preview.25 — 2026-12-22
 
 - Add a read-only local Catalog Database window for unit, part, projectile, pilot and effect tables, with searchable IDs, linked default part/mount references, raw stats and JSON export.

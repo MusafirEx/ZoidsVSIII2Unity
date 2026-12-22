@@ -170,7 +170,7 @@ namespace MusafirEx.ZoidsVSIII2Unity
         // The primary name of a reserved slot is the CP932 marker 欠番,
         // optionally surrounded by black-square padding (81 A1). Match the
         // complete field, even when the platform has no CP932 decoder.
-        private static bool IsUnusedName(byte[] record)
+        internal static bool IsUnusedName(byte[] record)
         {
             int end = FieldLength(record, 0, 0x1F);
             int i = 0;
