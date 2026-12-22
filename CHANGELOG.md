@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-preview.25 — 2026-12-22
+
+- Add a read-only local Catalog Database window for unit, part, projectile, pilot and effect tables, with searchable IDs, linked default part/mount references, raw stats and JSON export.
+- Validate record sizes, retain signed sentinel values and original IDs, and require source byte order evidence or an explicit selection.
+- Add synthetic tests for both byte orders, table bounds, links and optional tables.
+
 ## 0.1.0-preview.24 — 2026-12-22
 
 - Import standalone GX TPL containers as Texture2D assets using the existing GX pixel decoder.

@@ -50,6 +50,51 @@ internal static partial class Program
         Check(m.target == -2 && m.waves[0].frames == 300, "wave and goal");
     }
 
+    static void Catalogs(bool pc)
+    {
+        var zoids = new byte[CatalogReader.UnitSize * 2];
+        var parts = new byte[CatalogReader.PartSize * 2];
+        var bullets = new byte[CatalogReader.ProjectileSize * 2];
+        var pilot = new byte[CatalogReader.PilotSize];
+        var effect = new byte[CatalogReader.EffectSize];
+        int z = CatalogReader.UnitSize, p = CatalogReader.PartSize, b = CatalogReader.ProjectileSize;
+        zoids[z + 0x48] = (byte)'x';
+        parts[p + 0x33] = (byte)'P';
+        parts[p + 0x48] = (byte)'w';
+        bullets[b] = (byte)'b';
+        pilot[0] = (byte)'T';
+        Put(zoids, z + 0x74, 1, pc, 2);
+        Put(zoids, z + 0x88, 7, pc, 2);
+        Put(zoids, z + 0x86, -1, pc, 2);
+        Put(zoids, z + 0x9C, 9, pc, 2);
+        Put(zoids, z + 0x9E, 1, pc, 2);
+        Put(zoids, z + 0x7A2, 2, pc, 2);
+        Put(zoids, z + 0x7AA, 4, pc, 2);
+        Put(zoids, z + 0x7BE, 1, pc, 2);
+        Put(parts, p + 0x5C, 1, pc);
+        Put(parts, p + 0x60, -1, pc);
+        Put(parts, p + 0x6C, 99, pc, 2);
+        Put(parts, p + 0xB4, 1, pc, 2);
+        Put(bullets, b + 8, 123, pc);
+        Put(pilot, 0x20, -3, pc, 2);
+        Put(effect, 0xC, 55, pc, 2);
+        SourceOrder order = pc ? SourceOrder.ZoidsPC : SourceOrder.GameCube;
+        var db = CatalogReader.Read(zoids, parts, bullets, pilot, effect, order);
+        var unit = db.zoids[1];
+        Check(db.zoids.Length == 2 && db.zoids[0].empty && unit.id == 1 && unit.modelCode == "x", "catalog row IDs");
+        Check(unit.defaultParts[0].active && unit.defaultParts[0].mountSlot == 7 && unit.defaultParts[9].partId == -1, "paired part/mount IDs");
+        Check(unit.superAttackSlot == 9 && unit.superAttackPartId == 1 && unit.defaultColor == 2 &&
+            unit.weaponPoints[0] == 4 && unit.mountParts[0] == 1, "unit metadata offsets");
+        var part = db.FindPart(unit.defaultParts[0].partId);
+        Check(part != null && part.englishName == "P" && part.power == 99 && part.compatibleZoidIds[0] == 1 &&
+            part.bulletIds[1] == -1, "part lookup and signed fields");
+        Check(db.FindProjectile(part.bulletIds[0]).damage == 123 && db.FindProjectile(-1) == null &&
+            db.FindPart(99) == null, "projectile lookup and bounds");
+        Check(db.pilots[0].meleePowerBonus == -3 && db.effects[0].wordsAt08[2] == 55, "optional tables");
+        Check(CatalogReader.Read(zoids, parts, bullets, null, null, order).pilots.Length == 0, "optional catalogs absent");
+        Reject(() => CatalogReader.Read(new byte[3], parts, bullets, null, null, order), "invalid catalog size");
+    }
+
     static void Main()
     {
         Records(false);
@@ -66,6 +111,8 @@ internal static partial class Program
         Textures(false);
         Textures(true);
         TplTextures();
+        Catalogs(false);
+        Catalogs(true);
         Samples();
         Reject(() => Mission.Read(new byte[0x321c], SourceOrder.Auto), "ambiguous order");
         Reject(() => Mission.Read(new byte[4], SourceOrder.GameCube), "truncated mission");
