@@ -62,6 +62,42 @@ For text files, select a `.txt` and choose **Assets > ZoidsVSIII2Unity > Decode 
 
 Native `.p_a` files under `zoid/mdp` import as read-only slider/motion reports. The matching model header supplies byte-order evidence; otherwise select Source Order. Inspect slider joint indices, rotation/scale limits, motion index/flag tables and raw extension bytes. Audit P_A logs the source bytes and decoded tables. No slider is applied to the model automatically.
 
+## Catalog export and bilingual database workflow
+
+The Catalog Database reader exports a **raw local schema v2 JSON**. Keep this export as the source of truth. A filtered Japanese/English catalog is an optional downstream dataset created from your own export, not a bundled roster or an automatic translation feature of preview.26.
+
+1. Select the local `etc` folder, open **Tools > ZoidsVSIII2Unity > Catalog Database**, click **Use Selection**, choose the correct Source Order, then **Read Database**.
+2. Click **Export JSON** and keep the unfiltered output (for example, `ZoidsCatalog.json`).
+3. For a smaller application database, filter the `zoids` array by `recordStatus`, `placeholder` and `hasModelCode`: exclude placeholders and records with no model code, while keeping `reservedWithModel` entries. Do not renumber any IDs.
+4. Revalidate compatibility references against the remaining Zoid IDs. In a fixed-width `compatibleZoidIds` array, replace excluded targets with the existing `-1` sentinel, update the corresponding status, and retain the removed references separately for provenance. Do not interpret an empty compatibility list as proof that equipment fits every Zoid.
+5. Populate `englishName` from the decoded Japanese name and available English labels. Keep `primaryName`, `alternateName` and raw name bytes unchanged; use `englishNameStatus` to distinguish provisional translations, candidates and technical labels. A reserved model's shared model code is evidence for a candidate base identity, not proof of a playable variant.
+6. Recompute validation counts after filtering. Store the derived dataset separately from the raw export.
+
+### Example from a local catalog audit
+
+These counts describe one locally exported dataset, not a guarantee for every game build.
+
+| Zoid record category | Raw | Filtered |
+| --- | ---: | ---: |
+| Named with model code | 231 | 231 |
+| Named without model code | 2 | 0 |
+| Reserved without model code | 20 | 0 |
+| Reserved with model code | 4 | 4 |
+| Placeholder | 43 | 0 |
+| **Total** | **300** | **235** |
+
+The filtered example retains 84 unique Zoid model codes, 451 part rows, 131 projectile rows, 121 pilot rows and 136 effect rows. Filtering applies only to the Zoid table: equipment, pilot and effect records must not be discarded just because they have no model. The local bilingual pass populated names for 235 Zoid records, 450 part records and 119 pilot records; three genuinely blank source names remain blank.
+
+The audit removed 162 compatibility target references and found no unresolved default-part, special-attack, projectile, compatibility or effect references in the filtered result. One missing mount-group mapping and 13 multiple mappings remain; these are investigation items, not fixed runtime attachment behavior. Records with technical names or section labels may still have a model code and are not necessarily playable.
+
+### Using a derived catalog in Unity
+
+- Look up records by their explicit `id`, not their index in the JSON array: filtered IDs are sparse.
+- Use `englishName` for display when nonempty, otherwise fall back to `primaryName`. The source-language and alternate labels remain available for search.
+- Use `modelCode` to resolve locally imported model assets. More than one catalog record may share the same model; do not merge their stats, default parts or IDs on that basis.
+- Treat `englishNameStatus` and root `translationStatus` as provenance. Names can be provisional translations or romanizations, not an official complete English localization.
+- The optional derived-file names `ZoidsCatalog_Clean.json` and `ZoidsCatalog_Clean_EN.json` refer to local post-processing outputs. Neither file is shipped in the repository, and the current Editor exporter does not generate them automatically.
+
 ## Format coverage
 
 | Area | Supported | Preview limits |
@@ -70,7 +106,7 @@ Native `.p_a` files under `zoid/mdp` import as read-only slider/motion reports. 
 | Geometry | Direct and indexed GX attributes, triangle lists, strips, fans and quads. Per-corner positions, normals and UV0. Shared joints and envelope palettes. | Up to four influences per vertex. No morph shapes, instanced children or render-time model-node corrections. |
 | Texture | First texture per material, shared across materials when image and palette match. I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4, C8, C14X2 and CMPR. | Approximate Unity shading. No TEV reconstruction, layered materials or animated textures. |
 | Motion | Embedded and paired transform tracks. Sampled position, scale and quaternion rotation with rest values for missing axes. Bank clips start below the root. | Frame rate defaults to 60 and is adjustable. The optional Resolve Rest Pose setting evaluates the rig before mesh creation. Ordinary active RObj position, aim/up and orientation links can be baked (experimental). Supported one/two-segment IK chains can be baked experimentally. Deterministic RObj bytecode expressions can be baked experimentally. Native callbacks, random opcodes, angular limits, animated constraints, material animation, visibility and sound events are not implemented. Non-uniform parent scale and quaternion-flag joints can differ. |
-| Records | Voice script offsets, signed choices and conditions. Mission units, waves and selected objective fields. | Unknown fields are left uninterpreted. No general game decompiler. |
+| Records | Voice script offsets, signed choices and conditions. Mission units, waves and selected objective fields. Local catalog tables for Zoids, parts, projectiles, pilots and effects, with schema v2 JSON export and reference validation. | Unknown fields are left uninterpreted. Catalog values and mount mappings are not a complete gameplay reconstruction. No automatic catalog translation or general game decompiler. |
 
 The reader rejects malformed table ranges and cycles. Individual unsupported polygons and motion packets produce warnings where recovery is possible. The per-file input limit is 128 MiB. Very large scenes can reach the vertex, texture or animation sampling budgets. Disabling textures, geometry or animation can help isolate a problem.
 
@@ -92,4 +128,4 @@ The separate API workflow compiles the package and the EditMode test assembly wi
 - [TutelarS20/ZoidsPC at 8aa3c2cd](https://github.com/TutelarS20/ZoidsPC/tree/8aa3c2cddc622828884590ae578eade27bbe82c5) provided the format research. See [HSD layout](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/hsd_schema.inc), [archive conversion](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/hsd_convert.c), [record layouts](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/extract/raw_convert.c), [GX decoding](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/port/src/gx_texdecode.c), [joint animation](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/src/zoid/zoid_anim.cpp) and [upstream notice](https://github.com/TutelarS20/ZoidsPC/blob/8aa3c2cddc622828884590ae578eade27bbe82c5/NOTICE).
 - [EMD2Unity](https://github.com/MusafirEx/EMD2Unity) and [Bress2Unity](https://github.com/MusafirEx/Bress2Unity) informed the UPM layout, importer settings, model sub-assets and preview workflow.
 
-This is an unofficial file importer. All sample data is synthetic. No retail models, animations, textures, scripts or executables are distributed here.
+This is an unofficial file importer. All sample data is synthetic. No retail models, animations, textures, scripts, catalog exports or executables are distributed here.
